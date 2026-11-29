@@ -37,12 +37,14 @@
 | D4 | 사진을 어떻게 내줄까 | presigned URL · CDN |
 | D5 | 대표 컷을 무엇으로 고를까 | 화질·미학 · 눈·웃음 · 별점 반응 |
 
-결정마다 판단 기준을 먼저 적고 실험한 뒤 `docs/decisions/` 에 남긴다.
+결정마다 판단 기준을 먼저 적고 실험한 뒤 `decisions/` 에 남긴다(`docs/` 는 개인 노트라 커밋되지 않는다).
 
 ## 실행
 
+단일 Gradle 모듈이다. 코드는 루트 `src/` 에 있다(`main` 은 모듈 3개).
+
 ```bash
-./gradlew :wes-api:test          # Docker 필요 (Testcontainers pgvector)
+./gradlew test                   # Docker 필요 (Testcontainers pgvector)
 ```
 
 `develop` 에 push 하면 GitHub Actions 가 dev 에 배포한다(`.github/workflows/cd-dev.yml`). 측정 중에는 `main` 에 push 하지 않는다 —

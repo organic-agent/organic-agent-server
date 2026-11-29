@@ -3,8 +3,7 @@ FROM eclipse-temurin:21-jre
 # 로그 타임스탬프와 LocalDateTime.now()가 이 값을 따른다.
 ENV TZ=Asia/Seoul
 
-# 호환용 기본 Dockerfile은 공개 API를 가리킨다. 운영 CD는 Dockerfile.api를 명시한다.
-ARG JAR_FILE=wes-api/build/libs/wes-api-0.0.1-SNAPSHOT.jar
+ARG JAR_FILE=build/libs/wes-0.0.1-SNAPSHOT.jar
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
