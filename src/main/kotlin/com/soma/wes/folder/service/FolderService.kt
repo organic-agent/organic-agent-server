@@ -1,6 +1,5 @@
 package com.soma.wes.folder.service
 
-import com.soma.wes.activity.service.ActivityRecorder
 import com.soma.wes.folder.config.FolderProperties
 import com.soma.wes.folder.domain.ConceptFolder
 import com.soma.wes.folder.domain.DetailFolder
@@ -45,7 +44,6 @@ class FolderService(
     private val aiFolderMaterializer: AiFolderMaterializer,
     private val folderProperties: FolderProperties,
     private val clock: Clock,
-    private val activityRecorder: ActivityRecorder,
 ) {
     @Transactional
     fun createConcept(galleryId: Long, userId: Long, request: CreateConceptFolderRequest): ConceptFolderResponse {
@@ -54,7 +52,6 @@ class FolderService(
         val concept = conceptRepository.save(
             ConceptFolder(galleryId, FolderName.requireValid(request.name), sortOrder, FolderSource.USER),
         )
-        activityRecorder.recordGallery(galleryId)
         return ConceptFolderResponse.of(concept, emptyList())
     }
 
@@ -71,7 +68,6 @@ class FolderService(
         val detail = detailRepository.save(
             DetailFolder(galleryId, concept.requiredId, FolderName.requireValid(request.name), sortOrder, FolderSource.USER),
         )
-        activityRecorder.recordGallery(galleryId)
         return DetailFolderResponse.of(detail, emptyList())
     }
 
@@ -86,7 +82,6 @@ class FolderService(
         galleryAccessPolicy.requireFolderEditor(galleryId, userId)
         val concept = requireConcept(galleryId, conceptId)
         concept.rename(request.name)
-        activityRecorder.recordGallery(galleryId)
         return viewAssembler.toResponses(listOf(concept)).single()
     }
 
@@ -104,7 +99,6 @@ class FolderService(
         val detail = detailRepository.findByIdAndConceptFolderId(detailId, conceptId)
             ?: throw FolderException(FolderErrorCode.DETAIL_NOT_FOUND)
         detail.rename(request.name)
-        activityRecorder.recordGallery(galleryId)
         return DetailFolderResponse.of(detail, assignmentRepository.findAllByDetailFolderId(detailId).map { it.photoId })
     }
 
@@ -130,7 +124,6 @@ class FolderService(
             ?: throw FolderException(FolderErrorCode.DETAIL_NOT_FOUND)
         assignmentRepository.deleteAllByDetailFolderId(detailId)
         detailRepository.delete(detail)
-        activityRecorder.recordGallery(galleryId)
     }
 
     /**
@@ -170,7 +163,6 @@ class FolderService(
         for (assignment in movingAssignments) assignment.moveTo(target.requiredId, userId, now)
         source.hide(now)
 
-        activityRecorder.recordGallery(galleryId)
         val photoIds = assignmentRepository.findAllByDetailFolderId(target.requiredId).map { it.photoId }
         return MergeDetailFolderResponse(mergeId = merge.requiredId, target = DetailFolderResponse.of(target, photoIds))
     }
@@ -205,7 +197,6 @@ class FolderService(
         for (assignment in movedAssignments) assignment.restore(source.requiredId, snapshotByPhotoId.getValue(assignment.photoId))
         merge.markUndone(now)
 
-        activityRecorder.recordGallery(galleryId)
         val targetPhotoIds = assignmentRepository.findAllByDetailFolderId(target.requiredId).map { it.photoId }
         return UndoDetailFolderMergeResponse(
             source = DetailFolderResponse.of(source, movedAssignments.map { it.photoId }),
@@ -225,7 +216,6 @@ class FolderService(
         assignmentRepository.deleteAllByDetailFolderIdIn(details.map { it.requiredId })
         detailRepository.deleteAll(details)
         conceptRepository.delete(concept)
-        activityRecorder.recordGallery(galleryId)
     }
 
     private fun requireConcept(galleryId: Long, conceptId: Long): ConceptFolder =
@@ -251,7 +241,6 @@ class FolderService(
             assignTo(galleryId, userId, targetDetail, photoIds, assignmentByPhotoId)
         }
 
-        activityRecorder.recordGallery(galleryId)
     }
 
     /** 중복을 걷어낸 id를 돌려준다. 휴지통 사진은 `@SQLRestriction`에 걸러져 "없음"으로 센다. */

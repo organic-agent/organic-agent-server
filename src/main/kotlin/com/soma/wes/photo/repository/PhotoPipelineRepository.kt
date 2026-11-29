@@ -1,6 +1,5 @@
 package com.soma.wes.photo.repository
 
-import com.soma.wes.photo.dto.AnalysisFailureDto
 import com.soma.wes.photo.dto.PendingPhotoDto
 import com.soma.wes.photo.repository.projection.GalleryAnalysisProgress
 import java.sql.Timestamp

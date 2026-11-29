@@ -1,6 +1,5 @@
 package com.soma.wes.gallery.service
 
-import com.soma.wes.activity.service.ActivityRecorder
 import com.soma.wes.gallery.dto.response.GalleryMemberResponse
 import com.soma.wes.gallery.repository.GalleryMemberRepository
 import com.soma.wes.gallery.repository.GalleryRepository
@@ -26,7 +25,6 @@ class GalleryMemberService(
     private val galleryAccessPolicy: GalleryAccessPolicy,
     private val workspaceMemberRepository: WorkspaceMemberRepository,
     private val workspaceRepository: WorkspaceRepository,
-    private val activityRecorder: ActivityRecorder,
 ) {
 
     /**
@@ -67,13 +65,11 @@ class GalleryMemberService(
                 .find { it.requiredId == memberId } ?: throw GalleryException(GalleryErrorCode.MEMBER_NOT_FOUND)
             if (target.role == WorkspaceRole.OWNER) throw GalleryException(GalleryErrorCode.GALLERY_ACCESS_DENIED)
             workspaceMemberRepository.delete(target)
-            activityRecorder.recordGallery(galleryId)
             return
         }
 
         val member = galleryMemberRepository.requireByIdAndGalleryId(memberId, galleryId)
         galleryMemberRepository.delete(member)
-        activityRecorder.recordGallery(galleryId)
     }
 
     @Transactional
@@ -86,7 +82,6 @@ class GalleryMemberService(
                 ?: throw GalleryException(GalleryErrorCode.MEMBER_NOT_FOUND)
             if (target.role == WorkspaceRole.OWNER) throw GalleryException(GalleryErrorCode.GALLERY_ACCESS_DENIED)
             workspaceMemberRepository.delete(target)
-            activityRecorder.recordGallery(galleryId)
             return
         }
         val member = galleryMemberRepository.findByGalleryIdAndUserId(galleryId, userId)
@@ -94,6 +89,5 @@ class GalleryMemberService(
                 com.soma.wes.gallery.exception.GalleryErrorCode.MEMBER_NOT_FOUND,
             )
         galleryMemberRepository.delete(member)
-        activityRecorder.recordGallery(galleryId)
     }
 }

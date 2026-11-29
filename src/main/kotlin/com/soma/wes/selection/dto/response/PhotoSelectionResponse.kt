@@ -3,7 +3,6 @@ package com.soma.wes.selection.dto.response
 import com.soma.wes.selection.domain.PhotoSelection
 import com.soma.wes.selection.domain.PhotoSelectionStatus
 import io.swagger.v3.oas.annotations.media.Schema
-import java.time.ZonedDateTime
 
 @Schema(description = "갤러리의 선택 앨범. 부부가 최종적으로 고른 사진 전부와 계약 장수를 담는다")
 data class PhotoSelectionResponse(
@@ -22,9 +21,7 @@ data class PhotoSelectionResponse(
     )
     val remainingCount: Int?,
 
-    val submittedAt: ZonedDateTime?,
 
-    val submittedByUserId: Long?,
 
     @field:Schema(description = "고른 항목. 갤러리에서 정한 노출 순서를 따르고, 보정본으로 담은 항목은 결과 URL을 함께 든다")
     val photos: List<SelectedPhotoResponse>,
@@ -52,8 +49,6 @@ data class PhotoSelectionResponse(
             maxSelectablePhotoCount = maxSelectablePhotoCount,
             selectedCount = photos.size,
             remainingCount = maxSelectablePhotoCount?.let { (it - photos.size).coerceAtLeast(0) },
-            submittedAt = selection?.submittedAt,
-            submittedByUserId = selection?.submittedByUserId,
             photos = photos,
             viewUrlTtlSeconds = viewUrlTtlSeconds,
         )

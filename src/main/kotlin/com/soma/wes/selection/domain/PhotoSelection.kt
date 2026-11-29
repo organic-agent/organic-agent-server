@@ -12,14 +12,11 @@ import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
-import java.time.ZonedDateTime
-import org.hibernate.annotations.SQLRestriction
 
 /**
  * 예비 부부가 최종적으로 고른 사진을 담는 앨범. 갤러리당 하나다.
  */
 @Entity
-@SQLRestriction("deleted_at is null")
 @Table(
     name = "photo_selections",
     uniqueConstraints = [
@@ -33,9 +30,6 @@ class PhotoSelection(
 
 ) : BaseEntity() {
 
-    @Column(name = "deleted_at")
-    var deletedAt: ZonedDateTime? = null
-
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     val id: Long? = null
@@ -45,14 +39,6 @@ class PhotoSelection(
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     var status: PhotoSelectionStatus = PhotoSelectionStatus.SELECTING
-
-    /** 제출 시각. 되돌리면 다시 null이 된다 — [status]와 늘 같은 방향을 가리킨다. */
-    @Column(name = "submitted_at")
-    var submittedAt: ZonedDateTime? = null
-
-    /** 마지막 제출을 수행한 사용자. 철회하면 제출 이력과 함께 비운다. */
-    @Column(name = "submitted_by_user_id")
-    var submittedByUserId: Long? = null
 
     val requiredId: Long
         get() = id ?: error("아직 저장되지 않은 PhotoSelection 이다")
@@ -91,15 +77,13 @@ class PhotoSelection(
     }
 
     /** 부부가 고르기를 끝내고 작가에게 넘긴다.*/
-    fun submit(selectedCount: Int, submittedByUserId: Long, at: ZonedDateTime) {
+    fun submit(selectedCount: Int) {
         requireEditable()
         if (selectedCount == 0) {
             throw SelectionException(SelectionErrorCode.EMPTY_SELECTION)
         }
 
         status = PhotoSelectionStatus.SUBMITTED
-        submittedAt = at
-        this.submittedByUserId = submittedByUserId
     }
 
     /** 제출을 되돌려 다시 고를 수 있게 한다. 부를 수 있는 것은 작가뿐이다 — 서비스가 그것을 확인한다. */
@@ -109,7 +93,5 @@ class PhotoSelection(
         }
 
         status = PhotoSelectionStatus.SELECTING
-        submittedAt = null
-        submittedByUserId = null
     }
 }

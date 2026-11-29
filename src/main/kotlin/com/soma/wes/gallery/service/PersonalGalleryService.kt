@@ -1,6 +1,5 @@
 package com.soma.wes.gallery.service
 
-import com.soma.wes.activity.service.ActivityRecorder
 import com.soma.wes.gallery.domain.Gallery
 import com.soma.wes.gallery.domain.GalleryStatus
 import com.soma.wes.gallery.dto.request.CreatePersonalGalleryRequest
@@ -27,7 +26,6 @@ class PersonalGalleryService(
     private val galleryRepository: GalleryRepository,
     private val selectionRepository: PhotoSelectionRepository,
     private val accessPolicy: GalleryAccessPolicy,
-    private val activityRecorder: ActivityRecorder,
     private val clock: Clock,
 ) {
     @Transactional
@@ -38,13 +36,12 @@ class PersonalGalleryService(
         val gallery = Gallery.create(
             workspaceId = workspace.requiredId, createdByUserId = userId, title = request.title,
             selectionDeadline = request.selectionDeadline, maxSelectablePhotoCount = request.maxSelectablePhotoCount,
-            maxRetouchRoundCount = null, shootType = request.shootType, at = ZonedDateTime.now(clock),
+            shootType = request.shootType, at = ZonedDateTime.now(clock),
         )
         // open() 은 단계를 선택 중으로 넘긴다. 개인 갤러리는 업로드 단계에서 시작해야 해 상태만 공개한다.
         gallery.status = GalleryStatus.OPEN
         galleryRepository.save(gallery)
         selectionRepository.save(PhotoSelection(galleryId = gallery.requiredId))
-        activityRecorder.recordGallery(gallery.requiredId)
         return GalleryResponse.from(gallery)
     }
 
@@ -58,7 +55,6 @@ class PersonalGalleryService(
         gallery.rename(request.title)
         gallery.changeSelectionDeadline(request.selectionDeadline, now)
         gallery.changeMaxSelectablePhotoCount(request.maxSelectablePhotoCount)
-        activityRecorder.recordGallery(galleryId)
         return GalleryResponse.from(gallery)
     }
 }

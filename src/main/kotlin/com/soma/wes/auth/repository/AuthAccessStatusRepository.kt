@@ -10,31 +10,11 @@ class AuthAccessStatusRepository(
     private val jdbcClient: JdbcClient,
 ) {
     fun requireActive(userId: Long) {
-        val status = jdbcClient.sql(
-            """
-            SELECT u.deleted_at IS NOT NULL AS user_deleted,
-                   u.suspended_at IS NOT NULL AS user_suspended
-            FROM users u
-            WHERE u.id = :userId
-            """.trimIndent(),
-        )
+        val exists = jdbcClient.sql("SELECT u.id FROM users u WHERE u.id = :userId")
             .param("userId", userId)
-            .query { rs, _ ->
-                AccessStatus(
-                    userDeleted = rs.getBoolean("user_deleted"),
-                    userSuspended = rs.getBoolean("user_suspended"),
-                )
-            }
+            .query(Long::class.javaObjectType)
             .optional()
-            .orElseThrow { TokenException(AuthErrorCode.TOKEN_OWNER_NOT_FOUND) }
-        when {
-            status.userDeleted -> throw TokenException(AuthErrorCode.TOKEN_OWNER_NOT_FOUND)
-            status.userSuspended -> throw TokenException(AuthErrorCode.USER_SUSPENDED)
-        }
+            .isPresent
+        if (!exists) throw TokenException(AuthErrorCode.TOKEN_OWNER_NOT_FOUND)
     }
-
-    private data class AccessStatus(
-        val userDeleted: Boolean,
-        val userSuspended: Boolean,
-    )
 }

@@ -1,6 +1,5 @@
 package com.soma.wes.folder.support
 
-import com.soma.wes.activity.service.ActivityRecorder
 import com.soma.wes.analysis.domain.AnalysisJobEventType
 import com.soma.wes.analysis.support.AnalysisJobEventRecorder
 import com.soma.wes.analysis.support.ConceptAssignmentLoader
@@ -47,7 +46,6 @@ class AiFolderMaterializer(
     private val viewAssembler: FolderViewAssembler,
     private val properties: FolderProperties,
     private val clock: Clock,
-    private val activityRecorder: ActivityRecorder,
     private val eventRecorder: AnalysisJobEventRecorder,
 ) {
 
@@ -139,7 +137,6 @@ class AiFolderMaterializer(
                 )
             }
 
-        activityRecorder.recordGallery(galleryId)
         log.info(
             "event=folder.materialized gallery={} job={} merged={} mergedDetails={} newDetails={} newConcepts={} assigned={} leftUnclassified={} elapsedMs={}",
             galleryId, latest.analysisJobId,

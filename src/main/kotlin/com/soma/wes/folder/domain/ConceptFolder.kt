@@ -10,11 +10,8 @@ import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.Table
-import java.time.ZonedDateTime
-import org.hibernate.annotations.SQLRestriction
 
 @Entity
-@SQLRestriction("deleted_at is null")
 @Table(
     name = "concept_folders",
     indexes = [Index(name = "idx_concept_folders_gallery", columnList = "gallery_id, sort_order")],
@@ -40,9 +37,6 @@ class ConceptFolder(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     val id: Long? = null
-
-    @Column(name = "deleted_at")
-    var deletedAt: ZonedDateTime? = null
 
     val requiredId: Long
         get() = checkNotNull(id) { "저장되지 않은 컨셉폴더입니다." }

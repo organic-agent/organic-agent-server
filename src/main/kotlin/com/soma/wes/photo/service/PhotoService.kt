@@ -1,10 +1,10 @@
 package com.soma.wes.photo.service
 
-import com.soma.wes.activity.service.ActivityRecorder
 import com.soma.wes.gallery.exception.GalleryErrorCode
 import com.soma.wes.gallery.exception.GalleryException
+import com.soma.wes.gallery.repository.GalleryRepository
+import com.soma.wes.gallery.repository.requireWithLockById
 import com.soma.wes.gallery.support.GalleryAccessPolicy
-import com.soma.wes.gallery.support.GalleryPhotoQuota
 import com.soma.wes.global.exception.BusinessException
 import com.soma.wes.global.page.PageRequests
 import com.soma.wes.global.page.PageResponse
@@ -45,12 +45,11 @@ class PhotoService(
     private val photoRepository: PhotoRepository,
     private val photoPipelineRepository: PhotoPipelineRepository,
     private val galleryAccessPolicy: GalleryAccessPolicy,
-    private val galleryPhotoQuota: GalleryPhotoQuota,
+    private val galleryRepository: GalleryRepository,
     private val photoStorage: PhotoStorage,
     private val photoViewAssembler: PhotoViewAssembler,
     private val properties: StorageProperties,
     private val clock: Clock,
-    private val activityRecorder: ActivityRecorder,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -82,7 +81,7 @@ class PhotoService(
 
         loggingRejection(galleryId, photoCount = request.files.size) {
             validateIssueRequest(request)
-            lockIssuable(galleryId, request)
+            lockIssuable(galleryId)
         }
 
         // 이미 있는 사진 뒤에 이어 붙인다. 같은 갤러리에 두 배치를 동시에 발급하면 순서가
@@ -104,7 +103,6 @@ class PhotoService(
             issue(photo, contentLength = file.contentLength, crc32c = file.crc32c)
         }
 
-        if (photos.isNotEmpty()) activityRecorder.recordGallery(galleryId)
         log.info(
             "event=upload.issue gallery={} user={} photos={} bytes={}",
             galleryId, userId, photos.size, request.files.sumOf { it.contentLength },
@@ -129,11 +127,9 @@ class PhotoService(
         }
     }
 
-    /** 갤러리를 잠그고 마감과 한도를 본다. 사진 행을 만들기 전에 끝낸다 — 거절될 요청이 PENDING 행을 남기지 않는다. */
-    private fun lockIssuable(galleryId: Long, request: IssueUploadUrlsRequest) {
-        val gallery = galleryPhotoQuota.lock(galleryId)
-        gallery.requireWritable(ZonedDateTime.now(clock))
-        galleryPhotoQuota.requireCapacity(gallery, additionalPhotoCount = request.files.size)
+    /** 갤러리를 잠그고 쓸 수 있는지 본다. 사진 행을 만들기 전에 끝낸다 — 거절될 요청이 PENDING 행을 남기지 않는다. */
+    private fun lockIssuable(galleryId: Long) {
+        galleryRepository.requireWithLockById(galleryId).requireWritable(ZonedDateTime.now(clock))
     }
 
     /** 크기는 서명에 들어가므로 여기서 상한만 보면 된다 — 다른 크기의 객체는 S3가 거절한다. */
@@ -181,7 +177,6 @@ class PhotoService(
             issue(photo, contentLength = photoRequest.contentLength, crc32c = photoRequest.crc32c)
         }
 
-        if (photos.isNotEmpty()) activityRecorder.recordGallery(galleryId)
         log.info("event=upload.reissue gallery={} user={} photos={}", galleryId, userId, photos.size)
         return IssueUploadUrlsResponse(
             uploads = uploads,
@@ -190,11 +185,10 @@ class PhotoService(
     }
 
     /**
-     * 이 갤러리의 PENDING 사진이고 새 크기·체크섬이 형식에 맞는가. URL 이 죽어 한도에서 빠져 있던 사진은 URL 을 다시 받으면
-     * 다시 한도에 들므로, 그만큼 자리가 있는지도 본다 — 죽은 행을 되살리는 것으로 한도를 넘길 수 없다.
+     * 이 갤러리의 PENDING 사진이고 새 크기·체크섬이 형식에 맞는가. 갤러리를 잠근 뒤에 사진 상태를 본다.
      */
     private fun loadReissuable(galleryId: Long, request: ReissueUploadUrlsRequest): List<Photo> {
-        val gallery = galleryPhotoQuota.lock(galleryId)
+        galleryRepository.requireWithLockById(galleryId)
         val photos = checkAndLoadPhotos(galleryId, request.photos.map { it.photoId })
         if (photos.any { it.status != PhotoStatus.PENDING }) {
             throw PhotoException(PhotoErrorCode.PHOTO_ALREADY_UPLOADED)
@@ -203,7 +197,6 @@ class PhotoService(
             validateContentLength(it.contentLength)
             validateCrc32c(it.crc32c)
         }
-        galleryPhotoQuota.requireCapacity(gallery, additionalPhotoCount = photos.count { it.isUploadExpired(clock.instant()) })
         return photos
     }
 
@@ -219,7 +212,6 @@ class PhotoService(
         val photos = loggingRejection(galleryId, photoCount = request.photoIds.size) { checkAndLoadPhotos(galleryId, request.photoIds) }
         val now = ZonedDateTime.now(clock)
         photos.forEach { it.markUploaded(now) }
-        if (photos.isNotEmpty()) activityRecorder.recordGallery(galleryId)
         log.info("event=upload.complete gallery={} user={} photos={}", galleryId, userId, photos.size)
         return PhotoCountResponse(photos.size)
     }
@@ -252,7 +244,6 @@ class PhotoService(
         val photos = checkAndLoadPhotos(galleryId, request.photoIds)
         val now = ZonedDateTime.now(clock)
         photos.forEach { it.moveToTrash(now) }
-        if (photos.isNotEmpty()) activityRecorder.recordGallery(galleryId)
         return PhotoCountResponse(photos.size)
     }
 

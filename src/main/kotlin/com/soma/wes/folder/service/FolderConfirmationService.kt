@@ -1,6 +1,5 @@
 package com.soma.wes.folder.service
 
-import com.soma.wes.activity.service.ActivityRecorder
 import com.soma.wes.folder.dto.response.ConceptFolderResponse
 import com.soma.wes.folder.repository.ConceptFolderRepository
 import com.soma.wes.folder.support.AiFolderMaterializer
@@ -22,7 +21,6 @@ class FolderConfirmationService(
     private val viewAssembler: FolderViewAssembler,
     private val aiFolderMaterializer: AiFolderMaterializer,
     private val clock: Clock,
-    private val activityRecorder: ActivityRecorder,
 ) {
     @Transactional
     fun confirm(galleryId: Long, userId: Long): List<ConceptFolderResponse> {
@@ -36,7 +34,6 @@ class FolderConfirmationService(
             aiFolderMaterializer.materialize(galleryId)
         }
         gallery.markSelectionInProgress()
-        activityRecorder.recordGallery(galleryId)
         return result
     }
 }

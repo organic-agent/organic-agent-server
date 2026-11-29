@@ -12,8 +12,6 @@ enum class GalleryErrorCode(
     PERSONAL_CHECKOUT_REQUIRED(HttpStatus.PAYMENT_REQUIRED, "GALLERY_402_1", "개인 갤러리는 무료 또는 프로 이용권으로 개설해 주세요."),
     GALLERY_ARCHIVED(HttpStatus.FORBIDDEN, "GALLERY_403_6", "종료된 갤러리는 열람만 가능합니다."),
     FOLDERS_ALREADY_SAVED(HttpStatus.CONFLICT, "GALLERY_409_2", "사진 정리가 이미 완료되었습니다."),
-    INVALID_INCREASE_REQUEST(HttpStatus.BAD_REQUEST, "GALLERY_400_8", "현재 계약 장수보다 큰 장수를 요청해 주세요."),
-    PHOTO_PLAN_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "GALLERY_409_3", "요금제의 최대 사진 장수를 초과했습니다."),
     INVALID_STATUS_TRANSITION(HttpStatus.BAD_REQUEST, "GALLERY_400_1", "현재 상태에서는 할 수 없는 동작입니다."),
 
     /**
@@ -40,8 +38,6 @@ enum class GalleryErrorCode(
      */
     INVALID_MAX_SELECTABLE_PHOTO_COUNT(HttpStatus.BAD_REQUEST, "GALLERY_400_3", "선택 장수는 1 이상이어야 합니다."),
 
-    /** [INVALID_MAX_SELECTABLE_PHOTO_COUNT]와 같은 이유다 — 0회짜리 보정 계약은 없고, 제한을 두지 않으려면 null을 보낸다. */
-    INVALID_MAX_RETOUCH_ROUND_COUNT(HttpStatus.BAD_REQUEST, "GALLERY_400_4", "보정 횟수는 1 이상이어야 합니다."),
     INVALID_INVITE_KIND(HttpStatus.BAD_REQUEST, "GALLERY_400_5", "작업공간 종류와 맞지 않는 초대 종류입니다."),
     INVALID_INVITE_EXPIRY(HttpStatus.BAD_REQUEST, "GALLERY_400_6", "초대 만료 시각은 현재보다 뒤여야 합니다."),
     INVALID_INVITE_MAX_USES(HttpStatus.BAD_REQUEST, "GALLERY_400_7", "초대 사용 가능 횟수는 1~100이어야 합니다."),

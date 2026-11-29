@@ -16,8 +16,7 @@ import com.soma.wes.photo.exception.PhotoException
 import com.soma.wes.photo.repository.PhotoAnalysisRepository
 import com.soma.wes.photo.repository.PhotoRepository
 import com.soma.wes.photo.service.port.PhotoStorage
-import com.soma.wes.studio.fixture.StudioFixture
-import com.soma.wes.studio.repository.StudioRepository
+import com.soma.wes.workspace.fixture.StudioFixture
 import com.soma.wes.support.DatabaseClearExtension
 import com.soma.wes.support.TestcontainersConfiguration
 import java.time.Instant
@@ -55,7 +54,6 @@ import org.springframework.jdbc.core.JdbcTemplate
 class MockGalleryServiceTest @Autowired constructor(
     private val mockGalleryService: MockGalleryService,
     private val studioFixture: StudioFixture,
-    private val studioRepository: StudioRepository,
     private val galleryRepository: GalleryRepository,
     private val photoRepository: PhotoRepository,
     private val photoAnalysisRepository: PhotoAnalysisRepository,
@@ -226,8 +224,8 @@ class MockGalleryServiceTest @Autowired constructor(
         val workspaceId = studioFixture.소유_스튜디오(operator).workspaceId
         jdbcTemplate.update(
             "INSERT INTO galleries " +
-                "(id, workspace_id, created_by_user_id, title, status, workflow_status, created_at, updated_at) " +
-                "VALUES (?, ?, ?, '샘플 템플릿', 'DRAFT', 'DRAFT', now(), now())",
+                "(id, workspace_id, created_by_user_id, title, status, created_at, updated_at) " +
+                "VALUES (?, ?, ?, '샘플 템플릿', 'DRAFT', now(), now())",
             TEMPLATE_GALLERY_ID,
             workspaceId,
             operator.requiredId,

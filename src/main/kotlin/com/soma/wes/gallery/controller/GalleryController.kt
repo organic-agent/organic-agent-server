@@ -2,13 +2,10 @@ package com.soma.wes.gallery.controller
 
 import com.soma.wes.auth.domain.LoginUser
 import com.soma.wes.gallery.controller.docs.GalleryControllerDocs
-import com.soma.wes.gallery.dto.request.ChangeMaxRetouchRoundCountRequest
 import com.soma.wes.gallery.dto.request.ChangeMaxSelectablePhotoCountRequest
 import com.soma.wes.gallery.dto.request.ChangeSelectionDeadlineRequest
 import com.soma.wes.gallery.dto.request.ChangeShootTypeRequest
-import com.soma.wes.gallery.dto.request.ChangeWorkflowStatusRequest
 import com.soma.wes.gallery.dto.request.CreateGalleryRequest
-import com.soma.wes.gallery.dto.request.RequestSelectionIncreaseRequest
 import com.soma.wes.gallery.dto.request.RenameGalleryRequest
 import com.soma.wes.gallery.dto.request.ReopenGalleryRequest
 import com.soma.wes.gallery.dto.response.GalleryResponse
@@ -90,17 +87,6 @@ class GalleryController(
         return ResponseEntity.ok(result)
     }
 
-    @PatchMapping("/{galleryId}/max-retouch-round-count")
-    override fun changeMaxRetouchRoundCount(
-        @AuthenticationPrincipal loginUser: LoginUser,
-        @PathVariable galleryId: Long,
-        @Valid @RequestBody request: ChangeMaxRetouchRoundCountRequest,
-    ): ResponseEntity<GalleryResponse> {
-        val result = galleryService.changeMaxRetouchRoundCount(galleryId, loginUser.id, request)
-
-        return ResponseEntity.ok(result)
-    }
-
     @PatchMapping("/{galleryId}/shoot-type")
     override fun changeShootType(
         @AuthenticationPrincipal loginUser: LoginUser,
@@ -154,15 +140,6 @@ class GalleryController(
         return ResponseEntity.ok(result)
     }
 
-    @PatchMapping("/{galleryId}/workflow-status")
-    fun changeWorkflowStatus(
-        @AuthenticationPrincipal loginUser: LoginUser,
-        @PathVariable galleryId: Long,
-        @Valid @RequestBody request: ChangeWorkflowStatusRequest,
-    ): ResponseEntity<GalleryResponse> {
-        return ResponseEntity.ok(galleryService.changeWorkflowStatus(galleryId, loginUser.id, request))
-    }
-
     @PostMapping("/{galleryId}/reopen")
     override fun reopen(
         @AuthenticationPrincipal loginUser: LoginUser,
@@ -172,16 +149,6 @@ class GalleryController(
         val result = galleryService.reopen(galleryId, loginUser.id, request)
 
         return ResponseEntity.ok(result)
-    }
-
-    @PostMapping("/{galleryId}/max-selectable-increase-request")
-    override fun requestSelectionIncrease(
-        @AuthenticationPrincipal loginUser: LoginUser,
-        @PathVariable galleryId: Long,
-        @Valid @RequestBody request: RequestSelectionIncreaseRequest,
-    ): ResponseEntity<Unit> {
-        galleryService.requestSelectionIncrease(galleryId, loginUser.id, request)
-        return ResponseEntity.noContent().build()
     }
 
     @DeleteMapping("/{galleryId}")

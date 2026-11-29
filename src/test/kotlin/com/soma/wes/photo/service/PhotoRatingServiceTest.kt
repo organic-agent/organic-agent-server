@@ -309,7 +309,7 @@ class PhotoRatingServiceTest @Autowired constructor(
     }
 
     @Test
-    fun `고객이 스튜디오에 합류하면 중복 소속이나 운영 정지로 별점 권한이 되살아나지 않는다`() {
+    fun `고객이 스튜디오에 합류하면 중복 소속으로 별점 권한이 되살아나지 않는다`() {
         val photoId = photoFixture.업로드된_사진(fixture.galleryId, 1).single()
         rate(photoId, 5)
         val gallery = galleries.findById(fixture.galleryId).orElseThrow()
@@ -321,8 +321,6 @@ class PhotoRatingServiceTest @Autowired constructor(
                 .isInstanceOf(GalleryException::class.java)
                 .extracting("errorCode").isEqualTo(GalleryErrorCode.GALLERY_ACCESS_DENIED)
         }
-        verifyPrivacy()
-        jdbc.update("update studios set suspended_at = now() where workspace_id = ?", gallery.workspaceId)
         verifyPrivacy()
     }
 

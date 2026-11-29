@@ -10,8 +10,7 @@ import com.soma.wes.gallery.dto.request.IssueGalleryInviteRequest
 import com.soma.wes.gallery.repository.GalleryInviteRepository
 import com.soma.wes.gallery.repository.GalleryRepository
 import com.soma.wes.gallery.service.GalleryInviteService
-import com.soma.wes.studio.fixture.StudioFixture
-import com.soma.wes.studio.service.StudioInviteService
+import com.soma.wes.workspace.fixture.StudioFixture
 import com.soma.wes.support.IntegrationTest
 import com.soma.wes.support.TestSequence
 import com.soma.wes.user.fixture.UserFixture
@@ -40,7 +39,6 @@ class ProfileAndInviteContractTest @Autowired constructor(
     private val invites: GalleryInviteService,
     private val inviteRepository: GalleryInviteRepository,
     private val studios: StudioFixture,
-    private val studioInvites: StudioInviteService,
 ) {
 
     @Test
@@ -81,21 +79,18 @@ class ProfileAndInviteContractTest @Autowired constructor(
     }
 
     @Test
-    fun `스튜디오 초대와 갤러리 초대는 생성자가 아닌 실제 발급자 이름을 반환한다`() {
+    fun `갤러리 초대는 생성자가 아닌 실제 발급자 이름을 반환한다`() {
         val owner = users.사용자("스튜디오 대표")
         val issuer = users.사용자("링크를 발급한 작가")
         val guest = users.사용자()
         val studio = studios.스튜디오(owner)
-        workspaceMembers.save(WorkspaceMember(studio.userId, issuer.requiredId, WorkspaceRole.MEMBER))
-        val gallery = galleries.save(Gallery(studio.userId, owner.requiredId, "웨딩 사진", status = GalleryStatus.OPEN))
+        workspaceMembers.save(WorkspaceMember(studio.workspaceId, issuer.requiredId, WorkspaceRole.MEMBER))
+        val gallery = galleries.save(Gallery(studio.workspaceId, owner.requiredId, "웨딩 사진", status = GalleryStatus.OPEN))
         val galleryInvite = invites.issue(gallery.requiredId, issuer.requiredId)
         val galleryToken = inviteRepository.findById(galleryInvite.id).orElseThrow().token
-        val studioToken = studioInvites.issue(studio.userId, issuer.requiredId).inviteUrl.substringAfterLast('/')
         assertThat(invites.preview(galleryToken, guest.requiredId).inviterNickname).isEqualTo(issuer.nickname)
-        assertThat(invites.preview(studioToken, guest.requiredId).inviterNickname).isEqualTo(issuer.nickname)
         // 발급자가 탈퇴해도 기존 초대의 조회가 깨지거나 대표 이름으로 둔갑하지 않는다.
         userRepository.deleteById(issuer.requiredId)
         assertThat(invites.preview(galleryToken, guest.requiredId).inviterNickname).isNull()
-        assertThat(invites.preview(studioToken, guest.requiredId).inviterNickname).isNull()
     }
 }

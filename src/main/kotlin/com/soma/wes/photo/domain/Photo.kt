@@ -128,13 +128,6 @@ class Photo(
         uploadedAt = at
     }
 
-    /**
-     * 발급한 PUT URL 이 죽었는데도 아직 올라오지 않았는가. 이런 행은 장수 한도에서 빠진다 — 올라올 길이 없는 행이
-     * 24시간 동안 자리를 차지하지 않게 한다. URL 을 다시 받으면 다시 한도에 든다.
-     */
-    fun isUploadExpired(now: Instant): Boolean =
-        status == PhotoStatus.PENDING && uploadUrlExpiresAt?.isBefore(now) == true
-
     /** 정상 경로는 임베더 Lambda의 UPDATE라 이 메서드를 지나지 않는다 — Mock 갤러리 복제와 테스트가 쓴다. */
     fun applyMetadata(metadata: PhotoMetadata) {
         this.metadata = metadata

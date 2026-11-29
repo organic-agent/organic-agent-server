@@ -7,15 +7,13 @@ import com.soma.wes.gallery.exception.GalleryException
 import com.soma.wes.gallery.fixture.GalleryFixture
 import com.soma.wes.gallery.fixture.PersonalGalleryFixture
 import com.soma.wes.gallery.repository.GalleryRepository
-import com.soma.wes.studio.fixture.StudioFixture
-import com.soma.wes.studio.repository.StudioRepository
+import com.soma.wes.workspace.fixture.StudioFixture
 import com.soma.wes.support.IntegrationTest
 import com.soma.wes.user.fixture.UserFixture
 import com.soma.wes.workspace.domain.WorkspaceMember
 import com.soma.wes.workspace.domain.WorkspaceRole
 import com.soma.wes.workspace.repository.WorkspaceMemberRepository
 import com.soma.wes.workspace.repository.WorkspaceRepository
-import java.time.ZonedDateTime
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -29,7 +27,6 @@ class GalleryAccessPolicyTest @Autowired constructor(
     private val studioFixture: StudioFixture,
     private val userFixture: UserFixture,
     private val galleryRepository: GalleryRepository,
-    private val studioRepository: StudioRepository,
     private val workspaceRepository: WorkspaceRepository,
     private val workspaceMemberRepository: WorkspaceMemberRepository,
 ) {
@@ -87,10 +84,10 @@ class GalleryAccessPolicyTest @Autowired constructor(
     }
 
     @Test
-    fun `PERSONAL 갤러리도 이용 기간이 끝나면 고를 수 없다`() {
+    fun `PERSONAL 갤러리도 마무리하면 고를 수 없다`() {
         val personal = personalGalleryFixture.파트너와_개인_갤러리()
         val gallery = galleryRepository.findById(personal.galleryId).orElseThrow()
-        gallery.planExpiresAt = ZonedDateTime.now().minusMinutes(1)
+        gallery.close()
         galleryRepository.saveAndFlush(gallery)
 
         assertThatThrownBy { policy.requireSelectionEditor(personal.galleryId, personal.partnerId) }
@@ -112,21 +109,5 @@ class GalleryAccessPolicyTest @Autowired constructor(
             .isInstanceOf(GalleryException::class.java)
             .extracting("errorCode")
             .isEqualTo(GalleryErrorCode.SELECTION_DEADLINE_PASSED)
-    }
-
-    @Test
-    fun `정지된 STUDIO의 멤버십은 갤러리 관리 권한을 주지 않는다`() {
-        val owner = studioFixture.작가()
-        val studio = studioFixture.소유_스튜디오(owner)
-        val gallery = galleryRepository.save(
-            Gallery(studio.workspaceId, owner.requiredId, "본식", GalleryStatus.OPEN),
-        )
-        studio.suspendedAt = ZonedDateTime.now()
-        studioRepository.saveAndFlush(studio)
-
-        assertThatThrownBy { policy.requireManager(gallery.requiredId, owner.requiredId) }
-            .isInstanceOf(GalleryException::class.java)
-            .extracting("errorCode")
-            .isEqualTo(GalleryErrorCode.GALLERY_ACCESS_DENIED)
     }
 }

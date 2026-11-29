@@ -11,10 +11,7 @@ import com.soma.wes.photo.domain.PhotoAnalysis
 import com.soma.wes.photo.domain.PhotoStatus
 import com.soma.wes.photo.repository.PhotoAnalysisRepository
 import com.soma.wes.photo.repository.PhotoRepository
-import com.soma.wes.studio.exception.StudioErrorCode
-import com.soma.wes.studio.exception.StudioException
-import com.soma.wes.studio.fixture.StudioFixture
-import com.soma.wes.studio.repository.StudioRepository
+import com.soma.wes.workspace.fixture.StudioFixture
 import com.soma.wes.support.IntegrationTest
 import com.soma.wes.support.TestSequence
 import com.soma.wes.user.fixture.UserFixture
@@ -41,7 +38,6 @@ class MockGallerySeederTest @Autowired constructor(
     private val mockGallerySeeder: MockGallerySeeder,
     private val studioFixture: StudioFixture,
     private val userFixture: UserFixture,
-    private val studioRepository: StudioRepository,
     private val galleryRepository: GalleryRepository,
     private val photoRepository: PhotoRepository,
     private val photoAnalysisRepository: PhotoAnalysisRepository,

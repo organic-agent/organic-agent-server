@@ -1,6 +1,5 @@
 package com.soma.wes.gallery.service
 
-import com.soma.wes.activity.service.ActivityRecorder
 import com.soma.wes.gallery.domain.Gallery
 import com.soma.wes.gallery.domain.GalleryInvite
 import com.soma.wes.gallery.domain.GalleryInviteKind
@@ -21,8 +20,6 @@ import com.soma.wes.gallery.repository.requireWithLockById
 import com.soma.wes.gallery.support.GalleryAccessPolicy
 import com.soma.wes.gallery.support.GalleryInviteUrlResolver
 import com.soma.wes.global.SecureTokenGenerator
-import com.soma.wes.studio.repository.StudioRepository
-import com.soma.wes.studio.service.StudioInviteService
 import com.soma.wes.workspace.domain.Workspace
 import com.soma.wes.workspace.domain.WorkspaceMember
 import com.soma.wes.workspace.domain.WorkspaceRole
@@ -42,14 +39,11 @@ class GalleryInviteService(
     private val galleryMemberRepository: GalleryMemberRepository,
     private val workspaceRepository: WorkspaceRepository,
     private val workspaceMemberRepository: WorkspaceMemberRepository,
-    private val studioRepository: StudioRepository,
     private val galleryAccessPolicy: GalleryAccessPolicy,
     private val tokenGenerator: SecureTokenGenerator,
     private val urlResolver: GalleryInviteUrlResolver,
     private val clock: Clock,
-    private val studioInviteService: StudioInviteService,
     private val userRepository: com.soma.wes.user.repository.UserRepository,
-    private val activityRecorder: ActivityRecorder,
 ) {
     companion object {
         val VALIDITY: Duration = Duration.ofDays(7)
@@ -92,7 +86,6 @@ class GalleryInviteService(
                 issuedByUserId = userId,
             ),
         )
-        activityRecorder.recordGallery(galleryId)
         return toResponse(invite, now)
     }
 
@@ -116,7 +109,6 @@ class GalleryInviteService(
 
     @Transactional(readOnly = true)
     fun preview(token: String, userId: Long): GalleryInvitePreviewResponse {
-        studioInviteService.previewIfPresent(token, userId)?.let { return it }
         val invite = galleryInviteRepository.findByToken(token)
             ?: throw GalleryException(GalleryErrorCode.INVITE_INVALID)
         val gallery = galleryRepository.requireById(invite.galleryId)
@@ -135,7 +127,7 @@ class GalleryInviteService(
             kind = invite.kind,
             status = status,
             workspaceId = workspace.requiredId,
-            studioName = studioRepository.findById(workspace.requiredId).orElse(null)?.name,
+            studioName = workspace.name.takeIf { workspace.type == WorkspaceType.STUDIO },
             galleryId = gallery.requiredId,
             galleryTitle = gallery.title,
             maxUses = invite.maxUses,
@@ -156,14 +148,12 @@ class GalleryInviteService(
         galleryRepository.requireWithLockById(galleryId).requireWritable(ZonedDateTime.now(clock))
         galleryInviteRepository.requireByIdAndGalleryId(inviteId, galleryId)
             .revoke(ZonedDateTime.now(clock))
-        activityRecorder.recordGallery(galleryId)
     }
 
     @Transactional
     fun accept(token: String, userId: Long): GalleryInviteAcceptResponse = acceptInternal(token, userId)
 
     private fun acceptInternal(token: String, userId: Long): GalleryInviteAcceptResponse {
-        studioInviteService.acceptIfPresent(token, userId)?.let { return it }
         val found = galleryInviteRepository.findByToken(token)
             ?: throw GalleryException(GalleryErrorCode.INVITE_INVALID)
         val gallery = galleryRepository.requireWithLockById(found.galleryId)
@@ -199,7 +189,6 @@ class GalleryInviteService(
             }
         }
         invite.consume()
-        activityRecorder.recordGallery(gallery.requiredId)
         return response
     }
 

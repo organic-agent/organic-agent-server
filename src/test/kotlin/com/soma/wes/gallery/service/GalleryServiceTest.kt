@@ -1,15 +1,12 @@
 package com.soma.wes.gallery.service
 
-import com.soma.wes.gallery.domain.GalleryStatus
 import com.soma.wes.gallery.domain.GalleryStage
-import com.soma.wes.gallery.domain.GalleryWorkflowStatus
-import com.soma.wes.gallery.dto.request.ChangeWorkflowStatusRequest
 import com.soma.wes.gallery.dto.request.CreateGalleryRequest
 import com.soma.wes.gallery.dto.request.RenameGalleryRequest
 import com.soma.wes.gallery.exception.GalleryErrorCode
 import com.soma.wes.gallery.exception.GalleryException
 import com.soma.wes.gallery.fixture.GalleryFixture
-import com.soma.wes.studio.fixture.StudioFixture
+import com.soma.wes.workspace.fixture.StudioFixture
 import com.soma.wes.support.IntegrationTest
 import com.soma.wes.user.fixture.UserFixture
 import com.soma.wes.workspace.domain.WorkspaceMember
@@ -38,24 +35,10 @@ class GalleryServiceTest @Autowired constructor(
         assertThatThrownBy {
             galleryService.create(
                 user.requiredId,
-                CreateGalleryRequest(personal.requiredId, "개인 본식", maxRetouchRoundCount = 3),
+                CreateGalleryRequest(personal.requiredId, "개인 본식"),
             )
         }.isInstanceOf(GalleryException::class.java)
             .extracting("errorCode").isEqualTo(GalleryErrorCode.PERSONAL_CHECKOUT_REQUIRED)
-    }
-
-    @Test
-    fun `삭제된 작업공간은 이전 멤버십이 남아 있어도 갤러리를 생성할 수 없다`() {
-        val owner = studioFixture.작가()
-        val studio = studioFixture.소유_스튜디오(owner)
-        val workspace = workspaceRepository.findById(studio.workspaceId).orElseThrow()
-        workspace.deletedAt = java.time.ZonedDateTime.now()
-        workspaceRepository.saveAndFlush(workspace)
-
-        assertThatThrownBy {
-            galleryService.create(owner.requiredId, CreateGalleryRequest(studio.workspaceId, "새 갤러리"))
-        }.isInstanceOf(com.soma.wes.studio.exception.StudioException::class.java)
-            .extracting("errorCode").isEqualTo(com.soma.wes.studio.exception.StudioErrorCode.STUDIO_NOT_FOUND)
     }
 
     @Test
@@ -106,21 +89,8 @@ class GalleryServiceTest @Autowired constructor(
                 firstOwner.requiredId,
                 CreateGalleryRequest(secondStudio.workspaceId, "남의 갤러리"),
             )
-        }.isInstanceOf(com.soma.wes.studio.exception.StudioException::class.java)
-    }
-
-    @Test
-    fun `고객 노출 상태와 제작 워크플로 상태는 독립적이다`() {
-        val fixture = galleryFixture.멤버와_열린_갤러리()
-
-        val changed = galleryService.changeWorkflowStatus(
-            fixture.galleryId,
-            fixture.photographer.requiredId,
-            ChangeWorkflowStatusRequest(GalleryWorkflowStatus.IN_PROGRESS),
-        )
-
-        assertThat(changed.status).isEqualTo(GalleryStatus.OPEN)
-        assertThat(changed.workflowStatus).isEqualTo(GalleryWorkflowStatus.IN_PROGRESS)
+        }.isInstanceOf(GalleryException::class.java)
+            .extracting("errorCode").isEqualTo(GalleryErrorCode.GALLERY_ACCESS_DENIED)
     }
 
     @Test

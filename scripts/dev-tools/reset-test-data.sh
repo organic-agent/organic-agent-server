@@ -7,7 +7,7 @@
 #   scripts/dev-tools/reset-test-data.sh local              로컬 DB의 갤러리·사진·폴더를 지운다(계정은 남긴다)
 #   scripts/dev-tools/reset-test-data.sh dev                dev RDS(터널 15433)를 같은 방식으로 지운다
 #   scripts/dev-tools/reset-test-data.sh prod               운영 RDS(터널 15432) — 사용자가 직접 실행한다(hook 이 막는다)
-#   scripts/dev-tools/reset-test-data.sh dev --all          계정(users·studios·토큰)까지 지운다
+#   scripts/dev-tools/reset-test-data.sh dev --all          계정(users·토큰)까지 지운다
 #   scripts/dev-tools/reset-test-data.sh dev --with-s3      그 환경 버킷의 원본과 파생본도 함께 지운다
 #   scripts/dev-tools/reset-test-data.sh dev --yes          확인 프롬프트를 건너뛴다
 #   환경 인자는 필수다(기본값 없음).
@@ -55,13 +55,12 @@ echo "대상: $LABEL / $DB_NAME"
 echo
 psql_run -c "
 SELECT 'users' AS 테이블, count(*) FROM users
-UNION ALL SELECT 'studios', count(*) FROM studios
 UNION ALL SELECT 'galleries', count(*) FROM galleries
 UNION ALL SELECT 'photos', count(*) FROM photos
 UNION ALL SELECT 'concept_folders', count(*) FROM concept_folders;"
 
 if [ "$SCOPE" = "all" ]; then
-  echo "범위: 갤러리·사진·폴더·협업 세션 + 계정(users·studios·토큰)"
+  echo "범위: 갤러리·사진·폴더·협업 세션 + 계정(users·토큰)"
 else
   echo "범위: 갤러리·사진·폴더·협업 세션 (계정은 남긴다)"
 fi
@@ -94,23 +93,12 @@ fi
 #
 # 자식부터 적는다. RESTART IDENTITY로 id도 1부터 다시 시작한다 -- 매번 같은 id로 테스트하면
 # URL을 그대로 재사용할 수 있고, 어제 만든 갤러리 3번과 오늘 것이 헷갈리지 않는다.
-TABLES="collab_session_photos, collab_photo_likes, collab_photo_comments, collab_participants, collab_sessions"
-TABLES="$TABLES, admin_photo_replacement_uploads, admin_photo_revisions, admin_retouch_artifact_uploads, admin_ai_selection_jobs"
-TABLES="$TABLES, ai_recommendations, ai_selection_jobs, concept_assignments, analysis_job_events, analysis_jobs, photo_analysis"
+TABLES="ai_recommendations, ai_selection_jobs, concept_assignments, analysis_job_events, analysis_jobs, photo_analysis"
 TABLES="$TABLES, detail_folder_merge_photos, detail_folder_merges, detail_folder_assignments, detail_folders, concept_folders"
-TABLES="$TABLES, admin_selection_revisions, gallery_selection_sync, photo_selection_items, photo_selections, photo_rating_history, photo_ratings, photo_comments, photo_memos"
-TABLES="$TABLES, retouch_photos, retouch_rounds"
-TABLES="$TABLES, photos"
-TABLES="$TABLES, pro_coupon_uses, pro_coupon_registrations, pro_coupons, free_gallery_claims, test_checkouts, studio_invites, gallery_invites, gallery_members, gallery_albums, galleries"
-TABLES="$TABLES, user_notifications, user_notification_settings, gallery_activity, workspace_activity"
-TABLES="$TABLES, studio_retouch_capabilities"
-# 관리자 쪽 갤러리·사진 참조 기록. FK가 없는 것도 있지만 가리키는 행이 사라지면 쓰레기라 함께 비운다.
-TABLES="$TABLES, admin_processing_jobs, admin_trash_entries, admin_trash_batches, admin_child_trash_records, product_purge_claims, admin_idempotency_keys"
+TABLES="$TABLES, photo_selection_items, photo_selections, photo_ratings, photos"
+TABLES="$TABLES, gallery_invites, gallery_members, galleries"
 if [ "$SCOPE" = "all" ]; then
-  TABLES="$TABLES, admin_notification_inbox_reads, admin_notification_inbox"
-  TABLES="$TABLES, admin_impersonation_sessions, admin_sessions, admin_accounts"
-  TABLES="$TABLES, studios"
-  # users를 지우려면 users를 참조하는 workspaces·workspace_members(studios·galleries의 부모)도 같이 비워야 한다.
+  # users를 지우려면 users를 참조하는 workspaces·workspace_members(galleries의 부모)도 같이 비워야 한다.
   TABLES="$TABLES, workspace_members, workspaces"
   TABLES="$TABLES, refresh_tokens, oauth_states, users"
 fi
@@ -136,7 +124,6 @@ echo
 echo "끝났다. 남은 상태:"
 psql_run -c "
 SELECT 'users' AS 테이블, count(*) FROM users
-UNION ALL SELECT 'studios', count(*) FROM studios
 UNION ALL SELECT 'galleries', count(*) FROM galleries
 UNION ALL SELECT 'photos', count(*) FROM photos
 UNION ALL SELECT 'concept_folders', count(*) FROM concept_folders;"

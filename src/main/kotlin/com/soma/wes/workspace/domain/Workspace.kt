@@ -11,11 +11,8 @@ import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
-import java.time.ZonedDateTime
-import org.hibernate.annotations.SQLRestriction
 
 @Entity
-@SQLRestriction("deleted_at is null")
 @Table(
     name = "workspaces",
     uniqueConstraints = [
@@ -40,9 +37,6 @@ class Workspace(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     val id: Long? = null
-
-    @Column(name = "deleted_at")
-    var deletedAt: ZonedDateTime? = null
 
     val requiredId: Long
         get() = checkNotNull(id) { "저장되지 않은 작업공간입니다." }

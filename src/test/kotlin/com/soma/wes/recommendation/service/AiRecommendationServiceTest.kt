@@ -222,7 +222,7 @@ class AiRecommendationServiceTest @Autowired constructor(
             val selectionId = selectionFixture.셀렉(fixture.galleryId)
             selectionFixture.담긴_사진(selectionId, listOf(set.photoIds[0]))
             jdbcTemplate.update(
-                "UPDATE photo_selections SET status = 'SUBMITTED', submitted_at = now() WHERE id = ?",
+                "UPDATE photo_selections SET status = 'SUBMITTED' WHERE id = ?",
                 selectionId,
             )
 

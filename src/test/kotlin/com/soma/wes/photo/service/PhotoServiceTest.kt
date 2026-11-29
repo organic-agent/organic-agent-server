@@ -3,9 +3,6 @@ package com.soma.wes.photo.service
 import com.soma.wes.gallery.domain.GalleryStatus
 import com.soma.wes.gallery.dto.request.CreatePersonalGalleryRequest
 import com.soma.wes.photo.dto.request.DeletePhotosRequest
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import com.soma.wes.gallery.exception.GalleryErrorCode
 import com.soma.wes.gallery.exception.GalleryException
 import com.soma.wes.gallery.fixture.GalleryFixture
@@ -25,7 +22,7 @@ import com.soma.wes.photo.exception.PhotoException
 import com.soma.wes.photo.fixture.PhotoFixture
 import com.soma.wes.photo.repository.PhotoAnalysisRepository
 import com.soma.wes.photo.repository.PhotoRepository
-import com.soma.wes.studio.fixture.StudioFixture
+import com.soma.wes.workspace.fixture.StudioFixture
 import com.soma.wes.support.CapturedLogs
 import com.soma.wes.support.IntegrationTest
 import com.soma.wes.user.fixture.UserFixture
@@ -785,40 +782,6 @@ class PhotoServiceTest @Autowired constructor(
     }
 
     @Nested
-    @DisplayName("요금제 사진 한도를 적용할 때")
-    inner class PlanQuota {
-
-
-
-
-        @Test
-        fun `남은 한 장을 동시에 업로드해도 하나만 발급된다`() {
-            // given
-            val gallery = galleryRepository.findById(fixture.galleryId).orElseThrow()
-            gallery.planMaxPhotoCount = 1
-            galleryRepository.saveAndFlush(gallery)
-            val start = CountDownLatch(1)
-
-            // when
-            val results = Executors.newFixedThreadPool(2).use { executor ->
-                val futures = (1..2).map { executor.submit<Result<Long>> {
-                    start.await()
-                    runCatching { photoService.issueUploadUrls(fixture.galleryId, fixture.photographer.requiredId, singlePhotoRequest()).uploads.single().photoId }
-                } }
-                start.countDown()
-                futures.map { it.get(10, TimeUnit.SECONDS) }
-            }
-
-            // then
-            assertThat(results.count { it.isSuccess }).isEqualTo(1)
-            assertThat(checkNotNull(results.single { it.isFailure }.exceptionOrNull()))
-                .isInstanceOf(GalleryException::class.java)
-                .extracting("errorCode").isEqualTo(GalleryErrorCode.PHOTO_PLAN_LIMIT_EXCEEDED)
-            assertThat(photoRepository.countByGalleryId(fixture.galleryId)).isEqualTo(1L)
-        }
-    }
-
-    @Nested
     @DisplayName("올라온 시각을 남길 때")
     inner class UploadedAt {
 
@@ -839,69 +802,6 @@ class PhotoServiceTest @Autowired constructor(
                 softly.assertThat(first).isNotNull()
                 softly.assertThat(second?.toInstant()).isEqualTo(first?.toInstant())
             }
-        }
-    }
-
-    @Nested
-    @DisplayName("URL 이 만료된 사진을 한도에서 뺄 때")
-    inner class ExpiredPendingQuota {
-
-        @Test
-        fun `URL 이 만료된 PENDING 은 한도에 세지 않아 그만큼 다시 올릴 수 있다`() {
-            // given — 한도 2장: 올라온 1장 + 올리다 실패해 URL 이 죽은 1장
-            limitPhotosTo(2)
-            photoFixture.업로드된_사진(fixture.galleryId, count = 1)
-            expireUploadUrl(issueUploadUrls(count = 1).single())
-
-            // when — 다른 사진을 올린다
-            val result = issueUploadUrls(count = 1)
-
-            // then
-            assertThat(result).hasSize(1)
-        }
-
-        @Test
-        fun `URL 이 살아 있는 PENDING 은 한도에 센다`() {
-            // given
-            limitPhotosTo(2)
-            photoFixture.업로드된_사진(fixture.galleryId, count = 1)
-            issueUploadUrls(count = 1)
-
-            // when & then
-            assertThatThrownBy { issueUploadUrls(count = 1) }
-                .isInstanceOf(GalleryException::class.java)
-                .extracting("errorCode").isEqualTo(GalleryErrorCode.PHOTO_PLAN_LIMIT_EXCEEDED)
-        }
-
-        @Test
-        fun `한도가 찬 뒤에는 만료된 사진을 재발급으로 되살릴 수 없다`() {
-            // given — 만료된 사진의 자리를 다른 사진이 채웠다
-            limitPhotosTo(2)
-            photoFixture.업로드된_사진(fixture.galleryId, count = 1)
-            val expired = issueUploadUrls(count = 1).single()
-            expireUploadUrl(expired)
-            issueUploadUrls(count = 1)
-
-            // when & then
-            assertThatThrownBy {
-                photoService.reissueUploadUrls(
-                    fixture.galleryId,
-                    fixture.photographer.id!!,
-                    ReissueUploadUrlsRequest(listOf(ReissueUploadUrlsRequest.PhotoRequest(photoId = expired, contentLength = 1024, crc32c = "wdRDgw=="))),
-                )
-            }
-                .isInstanceOf(GalleryException::class.java)
-                .extracting("errorCode").isEqualTo(GalleryErrorCode.PHOTO_PLAN_LIMIT_EXCEEDED)
-        }
-
-        private fun limitPhotosTo(count: Int) {
-            val gallery = galleryRepository.findById(fixture.galleryId).orElseThrow()
-            gallery.planMaxPhotoCount = count
-            galleryRepository.saveAndFlush(gallery)
-        }
-
-        private fun expireUploadUrl(photoId: Long) {
-            jdbcTemplate.update("UPDATE photos SET upload_url_expires_at = now() - interval '1 minute' WHERE id = ?", photoId)
         }
     }
 

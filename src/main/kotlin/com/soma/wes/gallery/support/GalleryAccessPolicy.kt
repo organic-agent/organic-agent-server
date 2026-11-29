@@ -10,7 +10,6 @@ import com.soma.wes.gallery.repository.GalleryRepository
 import com.soma.wes.gallery.repository.requireById
 import com.soma.wes.gallery.repository.requireWithLockById
 import com.soma.wes.selection.repository.PhotoSelectionRepository
-import com.soma.wes.studio.repository.StudioRepository
 import com.soma.wes.workspace.domain.Workspace
 import com.soma.wes.workspace.domain.WorkspaceRole
 import com.soma.wes.workspace.domain.WorkspaceType
@@ -29,7 +28,6 @@ import java.time.ZonedDateTime
 class GalleryAccessPolicy(
     private val galleryRepository: GalleryRepository,
     private val galleryMemberRepository: GalleryMemberRepository,
-    private val studioRepository: StudioRepository,
     private val photoSelectionRepository: PhotoSelectionRepository,
     private val workspaceRepository: WorkspaceRepository,
     private val workspaceMemberRepository: WorkspaceMemberRepository,
@@ -205,7 +203,7 @@ class GalleryAccessPolicy(
         val personalParticipant = workspace.type == WorkspaceType.PERSONAL && membership != null &&
             (membership.role == WorkspaceRole.MEMBER || workspace.personalOwnerUserId == userId)
         val invited = galleryMemberRepository.findByGalleryIdAndUserId(gallery.requiredId, userId) != null
-        // 운영 정지로 관리 기능이 막혀도 직원의 신분이 부부로 바뀌지는 않는다.
+        // 스튜디오 작업공간의 직원은 부부가 아니다.
         val studioManager = workspace.type == WorkspaceType.STUDIO && membership != null
         if (studioManager || (!personalParticipant && !invited) || !gallery.isVisibleToMember) {
             throw GalleryException(GalleryErrorCode.GALLERY_ACCESS_DENIED)
@@ -254,9 +252,6 @@ class GalleryAccessPolicy(
 
     private fun isManager(gallery: Gallery, userId: Long): Boolean {
         val workspace = workspaceRepository.findById(gallery.workspaceId).orElse(null) ?: return false
-        if (workspace.type == WorkspaceType.STUDIO &&
-            !studioRepository.existsByIdAndSuspendedAtIsNull(gallery.workspaceId)
-        ) return false
         if (workspace.type == WorkspaceType.PERSONAL) return workspace.personalOwnerUserId == userId &&
             workspaceMemberRepository.existsByWorkspaceIdAndUserIdAndRoleIn(gallery.workspaceId, userId, listOf(WorkspaceRole.OWNER))
         return workspaceMemberRepository.existsByWorkspaceIdAndUserIdAndRoleIn(

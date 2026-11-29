@@ -10,8 +10,6 @@ import com.soma.wes.gallery.repository.GalleryMemberRepository
 import com.soma.wes.gallery.repository.GalleryRepository
 import com.soma.wes.gallery.support.GalleryAccessPolicy
 import com.soma.wes.global.config.TimeConfig
-import com.soma.wes.studio.domain.Studio
-import com.soma.wes.studio.repository.StudioRepository
 import com.soma.wes.support.TestcontainersConfiguration
 import com.soma.wes.user.domain.User
 import com.soma.wes.user.repository.UserRepository
@@ -33,8 +31,6 @@ import org.springframework.context.annotation.Import
 
 @DataJpaTest
 @Import(
-    com.soma.wes.activity.service.ActivityRecorder::class,
-    com.soma.wes.activity.repository.ActivityRepository::class,
     TestcontainersConfiguration::class,
     TimeConfig::class,
     GalleryAccessPolicy::class,
@@ -44,7 +40,6 @@ class GalleryMemberServiceTest @Autowired constructor(
     private val galleryMemberService: GalleryMemberService,
     private val galleryMemberRepository: GalleryMemberRepository,
     private val galleryRepository: GalleryRepository,
-    private val studioRepository: StudioRepository,
     private val userRepository: UserRepository,
     private val workspaceRepository: WorkspaceRepository,
     private val workspaceMemberRepository: WorkspaceMemberRepository,
@@ -75,12 +70,9 @@ class GalleryMemberServiceTest @Autowired constructor(
         workspaceMemberRepository.save(
             WorkspaceMember(workspace.requiredId, ownerUserId, WorkspaceRole.OWNER),
         )
-        val studio = studioRepository.save(
-            Studio(userId = workspace.requiredId, name = "스튜디오", galleryUrl = "studio-${workspace.requiredId}"),
-        )
         return galleryRepository.save(
             Gallery(
-                workspaceId = studio.requiredId,
+                workspaceId = workspace.requiredId,
                 createdByUserId = ownerUserId,
                 title = "본식",
                 status = GalleryStatus.OPEN,

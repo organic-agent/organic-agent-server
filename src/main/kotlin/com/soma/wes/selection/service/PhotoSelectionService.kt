@@ -1,6 +1,5 @@
 package com.soma.wes.selection.service
 
-import com.soma.wes.activity.service.ActivityRecorder
 import com.soma.wes.gallery.domain.Gallery
 import com.soma.wes.gallery.domain.GalleryStage
 import com.soma.wes.gallery.repository.GalleryRepository
@@ -36,7 +35,6 @@ class PhotoSelectionService(
     private val photoRepository: PhotoRepository,
     private val photoViewAssembler: PhotoViewAssembler,
     private val properties: StorageProperties,
-    private val activityRecorder: ActivityRecorder,
 ) {
 
     /**
@@ -93,7 +91,6 @@ class PhotoSelectionService(
             },
         )
 
-        activityRecorder.recordGallery(galleryId)
         return responseOf(gallery, selection)
     }
 
@@ -115,7 +112,6 @@ class PhotoSelectionService(
             request.photoIds.toSet(),
         )
 
-        activityRecorder.recordGallery(galleryId)
         return responseOf(gallery, selection)
     }
 
@@ -135,7 +131,6 @@ class PhotoSelectionService(
         if (photoSelectionItemRepository.deleteBySelectionIdAndPhotoId(selection.requiredId, photoId) == 0L) {
             throw SelectionException(SelectionErrorCode.PHOTO_NOT_SELECTED)
         }
-        activityRecorder.recordGallery(galleryId)
     }
 
     /** V5 이전 갤러리까지 안전하게 읽기 위한 호환 경로다. 신규 갤러리는 생성 트랜잭션에서 함께 만든다. */

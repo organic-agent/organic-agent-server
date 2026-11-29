@@ -32,14 +32,13 @@ interface AnalysisJobRepository : JpaRepository<AnalysisJob, Long> {
     /** 파이프라인 단계의 입력 — 한 상태의 잡 전부. 오래된 것부터 본다. */
     fun findAllByStatusOrderByIdAsc(status: AnalysisStatus): List<AnalysisJob>
 
-    /** ANALYZING → CATEGORIZING. categorize 전송 시각과 시도 수(1)를 함께 남긴다. 0이면 다른 스윕이 먼저 옮겼다. */
+    /** ANALYZING → CATEGORIZING. 0이면 이미 다른 쪽이 옮겼다. */
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(
         """
         UPDATE AnalysisJob j
-        SET j.status = :categorizing, j.dispatchedAt = :now, j.categorizingAt = :now, j.attempts = j.attempts + 1,
-            j.version = j.version + 1, j.updatedAt = :now
+        SET j.status = :categorizing, j.version = j.version + 1, j.updatedAt = :now
         WHERE j.id = :id AND j.status = :analyzing
         """,
     )
@@ -47,44 +46,6 @@ interface AnalysisJobRepository : JpaRepository<AnalysisJob, Long> {
         @Param("id") id: Long,
         @Param("now") now: ZonedDateTime,
         @Param("analyzing") analyzing: AnalysisStatus = AnalysisStatus.ANALYZING,
-        @Param("categorizing") categorizing: AnalysisStatus = AnalysisStatus.CATEGORIZING,
-    ): Int
-
-    /**
-     * 결과가 늦은 categorize를 다시 보낼 자리를 잡는다 — 전송 시각이 비었거나 [dispatchedBefore]보다 오래됐고 시도가 남았을 때만.
-     * 0이면 다른 스윕이 먼저 다시 보냈다.
-     */
-    @Transactional
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query(
-        """
-        UPDATE AnalysisJob j
-        SET j.dispatchedAt = :now, j.attempts = j.attempts + 1, j.version = j.version + 1, j.updatedAt = :now
-        WHERE j.id = :id AND j.status = :categorizing AND j.attempts < :maxAttempts
-          AND (j.dispatchedAt IS NULL OR j.dispatchedAt <= :dispatchedBefore)
-        """,
-    )
-    fun redispatchCategorize(
-        @Param("id") id: Long,
-        @Param("now") now: ZonedDateTime,
-        @Param("dispatchedBefore") dispatchedBefore: ZonedDateTime,
-        @Param("maxAttempts") maxAttempts: Int,
-        @Param("categorizing") categorizing: AnalysisStatus = AnalysisStatus.CATEGORIZING,
-    ): Int
-
-    /** 호출 자체가 실패했다 — 전송 시각을 지워 다음 회차가 타임아웃을 기다리지 않고 다시 보내게 한다. 시도 수는 그대로다. */
-    @Transactional
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query(
-        """
-        UPDATE AnalysisJob j
-        SET j.dispatchedAt = NULL, j.version = j.version + 1, j.updatedAt = :now
-        WHERE j.id = :id AND j.status = :categorizing
-        """,
-    )
-    fun clearDispatchedAt(
-        @Param("id") id: Long,
-        @Param("now") now: ZonedDateTime,
         @Param("categorizing") categorizing: AnalysisStatus = AnalysisStatus.CATEGORIZING,
     ): Int
 
@@ -103,42 +64,6 @@ interface AnalysisJobRepository : JpaRepository<AnalysisJob, Long> {
         @Param("now") now: ZonedDateTime,
         @Param("categorizing") categorizing: AnalysisStatus = AnalysisStatus.CATEGORIZING,
         @Param("done") done: AnalysisStatus = AnalysisStatus.DONE,
-    ): Int
-
-    /**
-     * ANALYZING 잡의 진행 감시 값을 옮긴다 — 진행 값이 바뀌었을 때만 부른다. 그래서 [AnalysisJob.progressAt]이 곧
-     * "마지막으로 진행이 있던 시각"이다.
-     */
-    @Transactional
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query(
-        """
-        UPDATE AnalysisJob j
-        SET j.progressCount = :progressCount, j.progressAt = :now, j.version = j.version + 1, j.updatedAt = :now
-        WHERE j.id = :id AND j.status = :analyzing
-        """,
-    )
-    fun recordProgress(
-        @Param("id") id: Long,
-        @Param("progressCount") progressCount: Int,
-        @Param("now") now: ZonedDateTime,
-        @Param("analyzing") analyzing: AnalysisStatus = AnalysisStatus.ANALYZING,
-    ): Int
-
-    /** 폴더 만들기가 예상 밖 예외로 실패했다 — 횟수를 하나 올린다. 호출자가 올린 뒤의 값을 상한과 견준다. */
-    @Transactional
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query(
-        """
-        UPDATE AnalysisJob j
-        SET j.materializeAttempts = j.materializeAttempts + 1, j.version = j.version + 1, j.updatedAt = :now
-        WHERE j.id = :id AND j.status = :categorizing
-        """,
-    )
-    fun countMaterializeFailure(
-        @Param("id") id: Long,
-        @Param("now") now: ZonedDateTime,
-        @Param("categorizing") categorizing: AnalysisStatus = AnalysisStatus.CATEGORIZING,
     ): Int
 
     /**

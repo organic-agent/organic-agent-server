@@ -1,6 +1,5 @@
 package com.soma.wes.recommendation.service
 
-import com.soma.wes.activity.service.ActivityRecorder
 import com.soma.wes.folder.support.AiFolderSetReader
 import com.soma.wes.gallery.support.GalleryAccessPolicy
 import com.soma.wes.photo.config.StorageProperties
@@ -50,7 +49,6 @@ class AiRecommendationService(
     private val photoViewAssembler: PhotoViewAssembler,
     private val properties: StorageProperties,
     private val jobLauncher: AiSelectionJobLauncher,
-    private val activityRecorder: ActivityRecorder,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -109,7 +107,6 @@ class AiRecommendationService(
         } catch (e: DataIntegrityViolationException) {
             throw RecommendationException(RecommendationErrorCode.SELECTION_JOB_ALREADY_ACTIVE)
         }
-        activityRecorder.recordGallery(galleryId)
 
         log.info(
             "AI 추천 요청: galleryId={}, selectionId={}, mode={}, analysisJobId={}, detailFolderId={}, jobId={}",

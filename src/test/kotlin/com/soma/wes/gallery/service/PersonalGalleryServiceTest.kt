@@ -41,9 +41,6 @@ class PersonalGalleryServiceTest @Autowired constructor(
             softly.assertThat(result.status).isEqualTo(GalleryStatus.OPEN)
             softly.assertThat(result.stage).isEqualTo(GalleryStage.UPLOAD)
             softly.assertThat(result.photoOrganizationRequired).isTrue()
-            softly.assertThat(result.planId).isNull()
-            softly.assertThat(result.planMaxPhotoCount).isNull()
-            softly.assertThat(result.planExpiresAt).isNull()
             softly.assertThat(result.selectionDeadline).isNull()
         }
     }

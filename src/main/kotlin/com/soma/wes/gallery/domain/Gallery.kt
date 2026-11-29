@@ -3,7 +3,6 @@ package com.soma.wes.gallery.domain
 import com.soma.wes.gallery.exception.GalleryErrorCode
 import com.soma.wes.gallery.exception.GalleryException
 import com.soma.wes.global.BaseEntity
-import com.soma.wes.billing.domain.GalleryPlan
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -48,10 +47,6 @@ class Gallery(
     var status: GalleryStatus = GalleryStatus.DRAFT,
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "workflow_status", nullable = false, length = 20)
-    var workflowStatus: GalleryWorkflowStatus = GalleryWorkflowStatus.DRAFT,
-
-    @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
     var stage: GalleryStage = GalleryStage.UPLOAD,
 
@@ -60,10 +55,6 @@ class Gallery(
 
     @Column(name = "max_selectable_photo_count")
     var maxSelectablePhotoCount: Int? = null,
-
-    /** 계약상 보정 요청 가능 횟수. [maxSelectablePhotoCount]와 같은 이유로 갤러리에 산다. */
-    @Column(name = "max_retouch_round_count")
-    var maxRetouchRoundCount: Int? = null,
 
     /** 촬영 종류. AI 폴더의 컨셉 목록을 고르는 키다 ([ShootType] 참조). */
     @Enumerated(EnumType.STRING)
@@ -106,14 +97,6 @@ class Gallery(
         this.maxSelectablePhotoCount = maxSelectablePhotoCount
     }
 
-    fun changeMaxRetouchRoundCount(maxRetouchRoundCount: Int?) {
-        if (maxRetouchRoundCount != null && maxRetouchRoundCount < MIN_RETOUCH_ROUND_COUNT) {
-            throw GalleryException(GalleryErrorCode.INVALID_MAX_RETOUCH_ROUND_COUNT)
-        }
-
-        this.maxRetouchRoundCount = maxRetouchRoundCount
-    }
-
     fun changeShootType(shootType: ShootType) {
         this.shootType = shootType
     }
@@ -139,7 +122,6 @@ class Gallery(
         }
         status = GalleryStatus.CLOSED
         stage = GalleryStage.ARCHIVED
-        workflowStatus = GalleryWorkflowStatus.ARCHIVED
     }
 
     fun reopen(selectionDeadline: ZonedDateTime?, at: ZonedDateTime) {
@@ -153,49 +135,19 @@ class Gallery(
         this.selectionDeadline = selectionDeadline
     }
 
-    fun changeWorkflowStatus(workflowStatus: GalleryWorkflowStatus) {
-        this.workflowStatus = workflowStatus
-        if (workflowStatus == GalleryWorkflowStatus.ARCHIVED) {
-            stage = GalleryStage.ARCHIVED
-        }
-    }
-
     @Column(name = "photo_organization_required", nullable = false)
     var photoOrganizationRequired: Boolean = false
 
     @Column(name = "folders_saved_at")
     var foldersSavedAt: ZonedDateTime? = null
 
-    @Column(name = "retouch_confirmed_at")
-    var retouchConfirmedAt: ZonedDateTime? = null
-
-    @Column(name = "archived_until")
-    var archivedUntil: ZonedDateTime? = null
-
-    @Column(name = "plan_expires_at")
-    var planExpiresAt: ZonedDateTime? = null
-
-    @Column(name = "plan_max_photo_count")
-    var planMaxPhotoCount: Int? = null
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "plan_type", nullable = true, length = 10, updatable = false)
-    var planType: GalleryPlan? = null
-
     fun markFoldersSaved(at: ZonedDateTime) {
         if (foldersSavedAt != null) throw GalleryException(GalleryErrorCode.FOLDERS_ALREADY_SAVED)
         foldersSavedAt = at
     }
 
-    fun markRetouchConfirmed(at: ZonedDateTime) {
-        retouchConfirmedAt = at
-        status = GalleryStatus.CLOSED
-        stage = GalleryStage.ARCHIVED
-        workflowStatus = GalleryWorkflowStatus.ARCHIVED
-    }
-
     fun requireWritable(at: ZonedDateTime) {
-        if (stage == GalleryStage.ARCHIVED || planExpiresAt?.let { !it.isAfter(at) } == true) {
+        if (stage == GalleryStage.ARCHIVED) {
             throw GalleryException(GalleryErrorCode.GALLERY_ARCHIVED)
         }
     }
@@ -220,9 +172,6 @@ class Gallery(
 
         /** 0장짜리 계약은 없다. 장수를 정하지 않는 계약은 null로 둔다. */
         const val MIN_SELECTABLE_PHOTO_COUNT = 1
-
-        /** 0회짜리 보정 계약은 없다. 횟수를 정하지 않는 계약은 null(무제한)로 둔다. */
-        const val MIN_RETOUCH_ROUND_COUNT = 1
         const val MAX_TITLE_LENGTH = 100
 
         fun create(
@@ -231,21 +180,18 @@ class Gallery(
             title: String,
             selectionDeadline: ZonedDateTime?,
             maxSelectablePhotoCount: Int?,
-            maxRetouchRoundCount: Int?,
             shootType: ShootType,
             at: ZonedDateTime,
         ): Gallery {
             validateTitle(title)
             validateDeadlineNotPassed(selectionDeadline, at)
             validateMaxSelectablePhotoCount(maxSelectablePhotoCount)
-            validateMaxRetouchRoundCount(maxRetouchRoundCount)
             return Gallery(
                 workspaceId = workspaceId,
                 createdByUserId = createdByUserId,
                 title = title,
                 selectionDeadline = selectionDeadline,
                 maxSelectablePhotoCount = maxSelectablePhotoCount,
-                maxRetouchRoundCount = maxRetouchRoundCount,
                 shootType = shootType,
             ).also { it.photoOrganizationRequired = true }
         }
@@ -253,12 +199,6 @@ class Gallery(
         private fun validateMaxSelectablePhotoCount(maxSelectablePhotoCount: Int?) {
             if (maxSelectablePhotoCount != null && maxSelectablePhotoCount < MIN_SELECTABLE_PHOTO_COUNT) {
                 throw GalleryException(GalleryErrorCode.INVALID_MAX_SELECTABLE_PHOTO_COUNT)
-            }
-        }
-
-        private fun validateMaxRetouchRoundCount(maxRetouchRoundCount: Int?) {
-            if (maxRetouchRoundCount != null && maxRetouchRoundCount < MIN_RETOUCH_ROUND_COUNT) {
-                throw GalleryException(GalleryErrorCode.INVALID_MAX_RETOUCH_ROUND_COUNT)
             }
         }
 

@@ -9,8 +9,6 @@ import com.soma.wes.gallery.domain.GalleryStatus
 import com.soma.wes.gallery.repository.GalleryInviteRepository
 import com.soma.wes.gallery.repository.GalleryMemberRepository
 import com.soma.wes.gallery.repository.GalleryRepository
-import com.soma.wes.studio.domain.Studio
-import com.soma.wes.studio.repository.StudioRepository
 import com.soma.wes.support.TestcontainersConfiguration
 import com.soma.wes.user.domain.User
 import com.soma.wes.user.repository.UserRepository
@@ -53,7 +51,6 @@ class OAuthLoginServiceTest @Autowired constructor(
     private val oAuthLoginService: OAuthLoginService,
     private val oAuthLoginUrlService: OAuthLoginUrlService,
     private val userRepository: UserRepository,
-    private val studioRepository: StudioRepository,
     private val galleryRepository: GalleryRepository,
     private val galleryInviteRepository: GalleryInviteRepository,
     private val galleryMemberRepository: GalleryMemberRepository,
@@ -256,12 +253,9 @@ class OAuthLoginServiceTest @Autowired constructor(
         workspaceMemberRepository.save(
             WorkspaceMember(workspace.requiredId, photographer.requiredId, WorkspaceRole.OWNER),
         )
-        val studio = studioRepository.save(
-            Studio(userId = workspace.requiredId, name = "스튜디오", galleryUrl = "studio-$suffix"),
-        )
         val gallery = galleryRepository.save(
             Gallery(
-                workspaceId = studio.id,
+                workspaceId = workspace.requiredId,
                 createdByUserId = photographer.requiredId,
                 title = "본식",
                 status = GalleryStatus.OPEN,

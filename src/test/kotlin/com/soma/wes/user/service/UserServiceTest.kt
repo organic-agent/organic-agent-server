@@ -3,10 +3,6 @@ package com.soma.wes.user.service
 import com.soma.wes.auth.domain.OAuthProvider
 import com.soma.wes.gallery.domain.Gallery
 import com.soma.wes.gallery.repository.GalleryRepository
-import com.soma.wes.studio.domain.Studio
-import com.soma.wes.studio.exception.StudioErrorCode
-import com.soma.wes.studio.exception.StudioException
-import com.soma.wes.studio.repository.StudioRepository
 import com.soma.wes.support.TestcontainersConfiguration
 import com.soma.wes.user.domain.Role
 import com.soma.wes.user.domain.User
@@ -33,7 +29,6 @@ class UserServiceTest @Autowired constructor(
     private val userRepository: UserRepository,
     private val workspaceRepository: WorkspaceRepository,
     private val workspaceMemberRepository: WorkspaceMemberRepository,
-    private val studioRepository: StudioRepository,
     private val galleryRepository: GalleryRepository,
 ) {
 
@@ -80,7 +75,6 @@ class UserServiceTest @Autowired constructor(
         workspaceMemberRepository.save(
             WorkspaceMember(studioWorkspace.requiredId, user.requiredId, WorkspaceRole.OWNER),
         )
-        studioRepository.save(Studio(studioWorkspace.requiredId, "스튜디오", "workspace-studio"))
         val personalGallery = galleryRepository.save(
             Gallery(personal.requiredId, user.requiredId, "개인 갤러리"),
         )
@@ -99,14 +93,12 @@ class UserServiceTest @Autowired constructor(
         val workspace = workspaceRepository.save(Workspace.studio("유지될 스튜디오"))
         workspaceMemberRepository.save(WorkspaceMember(workspace.requiredId, owner.requiredId, WorkspaceRole.OWNER))
         workspaceMemberRepository.save(WorkspaceMember(workspace.requiredId, otherOwner.requiredId, WorkspaceRole.OWNER))
-        studioRepository.save(Studio(workspace.requiredId, "유지될 스튜디오", "kept-studio"))
         val gallery = galleryRepository.save(Gallery(workspace.requiredId, owner.requiredId, "유지될 갤러리"))
 
         userService.delete(owner.requiredId)
 
         assertThat(userRepository.findById(owner.requiredId)).isEmpty
         assertThat(workspaceRepository.findById(workspace.requiredId)).isPresent
-        assertThat(studioRepository.findById(workspace.requiredId)).isPresent
         assertThat(galleryRepository.findById(gallery.requiredId)).isPresent
         assertThat(workspaceMemberRepository.findByWorkspaceIdAndUserId(workspace.requiredId, owner.requiredId)).isNull()
         assertThat(workspaceMemberRepository.findByWorkspaceIdAndUserId(workspace.requiredId, otherOwner.requiredId)).isNotNull
@@ -117,7 +109,6 @@ class UserServiceTest @Autowired constructor(
         val owner = saveUser("last-owner")
         val workspace = workspaceRepository.save(Workspace.studio("마지막 OWNER 스튜디오"))
         workspaceMemberRepository.save(WorkspaceMember(workspace.requiredId, owner.requiredId, WorkspaceRole.OWNER))
-        studioRepository.save(Studio(workspace.requiredId, "마지막 OWNER 스튜디오", "last-owner-studio"))
         val gallery = galleryRepository.save(Gallery(workspace.requiredId, owner.requiredId, "삭제할 갤러리"))
 
         userService.delete(owner.requiredId)

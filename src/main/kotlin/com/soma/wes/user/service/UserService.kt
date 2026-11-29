@@ -1,10 +1,8 @@
 package com.soma.wes.user.service
 
-import com.soma.wes.activity.repository.ActivityRepository
 import com.soma.wes.auth.service.AuthTokenProvider
 import com.soma.wes.gallery.repository.GalleryMemberRepository
 import com.soma.wes.gallery.repository.GalleryRepository
-import com.soma.wes.studio.repository.StudioRepository
 import com.soma.wes.user.dto.request.UpdateUserRequest
 import com.soma.wes.user.dto.response.UserResponse
 import com.soma.wes.user.dto.response.UserWorkspaceKind
@@ -23,11 +21,9 @@ class UserService(
     private val userRepository: UserRepository,
     private val workspaceRepository: WorkspaceRepository,
     private val workspaceMemberRepository: WorkspaceMemberRepository,
-    private val studioRepository: StudioRepository,
     private val galleryRepository: GalleryRepository,
     private val galleryMemberRepository: GalleryMemberRepository,
     private val authTokenProvider: AuthTokenProvider,
-    private val activityRepository: ActivityRepository,
 ) {
 
     @Transactional(readOnly = true)
@@ -48,9 +44,6 @@ class UserService(
         val memberships = workspaceMemberRepository.findAllByUserId(userId)
         val workspaces = workspaceRepository.findAllById(memberships.map { it.workspaceId })
             .associateBy { it.requiredId }
-        val studios = studioRepository.findAllByIdInAndSuspendedAtIsNull(
-            workspaces.values.filter { it.type == WorkspaceType.STUDIO }.map { it.requiredId },
-        ).associateBy { it.workspaceId }
         val galleryMemberships = galleryMemberRepository.findAllByUserId(userId)
         val personalWorkspaceIds = memberships.mapNotNull { membership ->
             workspaces[membership.workspaceId]
@@ -61,21 +54,17 @@ class UserService(
         val memberGalleries = galleryRepository.findAllById(galleryMemberships.map { it.galleryId })
         val galleries = (personalGalleries + memberGalleries).associateBy { it.requiredId }
 
-        val workspaceActivity = activityRepository.findWorkspaceActivity(workspaces.keys)
-        val galleryActivity = activityRepository.findGalleryActivity(galleries.keys)
-
         val studioRows = memberships.mapNotNull { membership ->
             val workspace = workspaces[membership.workspaceId]
                 ?.takeIf { it.type == WorkspaceType.STUDIO } ?: return@mapNotNull null
-            val studio = studios[workspace.requiredId] ?: return@mapNotNull null
             UserWorkspaceResponse(
                 id = workspace.requiredId,
                 kind = UserWorkspaceKind.STUDIO,
                 workspaceId = workspace.requiredId,
                 galleryId = null,
-                name = studio.name,
+                name = workspace.name,
                 role = membership.role,
-                lastActivityAt = listOfNotNull(studio.updatedAt, studio.createdAt, membership.updatedAt, membership.createdAt, workspaceActivity[workspace.requiredId]).maxOrNull(),
+                lastActivityAt = listOfNotNull(workspace.updatedAt, workspace.createdAt, membership.updatedAt, membership.createdAt).maxOrNull(),
                 workspaceType = WorkspaceType.STUDIO,
             )
         }
@@ -93,7 +82,7 @@ class UserService(
                 } else {
                     personalWorkspaceRoles[gallery.workspaceId] ?: WorkspaceRole.OWNER
                 },
-                lastActivityAt = listOfNotNull(gallery.updatedAt, gallery.createdAt, galleryActivity[gallery.requiredId]).maxOrNull(),
+                lastActivityAt = listOfNotNull(gallery.updatedAt, gallery.createdAt).maxOrNull(),
                 workspaceType = if (gallery.workspaceId in personalWorkspaceIds) WorkspaceType.PERSONAL else WorkspaceType.STUDIO,
             )
         }

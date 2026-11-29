@@ -5,7 +5,7 @@ import com.soma.wes.gallery.domain.GalleryMember
 import com.soma.wes.gallery.domain.GalleryStatus
 import com.soma.wes.gallery.repository.GalleryMemberRepository
 import com.soma.wes.gallery.repository.GalleryRepository
-import com.soma.wes.studio.fixture.StudioFixture
+import com.soma.wes.workspace.fixture.StudioFixture
 import com.soma.wes.user.domain.User
 import com.soma.wes.user.fixture.UserFixture
 import org.springframework.stereotype.Component
@@ -22,7 +22,6 @@ class GalleryFixture(
     /** 열린 갤러리와 양쪽 사람. 부부의 쓰기가 도는 상태가 대부분 테스트의 출발점이다. */
     fun 멤버와_열린_갤러리(
         maxSelectablePhotoCount: Int? = null,
-        maxRetouchRoundCount: Int? = null,
     ): OpenGallery {
         val photographer = studioFixture.작가()
         val studio = studioFixture.소유_스튜디오(photographer)
@@ -33,7 +32,6 @@ class GalleryFixture(
                 title = "본식",
                 status = GalleryStatus.OPEN,
                 maxSelectablePhotoCount = maxSelectablePhotoCount,
-                maxRetouchRoundCount = maxRetouchRoundCount,
             ),
         )
 
@@ -53,13 +51,6 @@ class GalleryFixture(
     fun 열기(galleryId: Long) {
         val gallery = galleryRepository.findById(galleryId).orElseThrow()
         gallery.open()
-        galleryRepository.saveAndFlush(gallery)
-    }
-
-    /** 계약 보정 횟수를 나중에 바꾼다. 회차를 만든 뒤 계약이 줄어드는 상황을 만들 때 쓴다. */
-    fun 보정_횟수_변경(galleryId: Long, maxRetouchRoundCount: Int?) {
-        val gallery = galleryRepository.findById(galleryId).orElseThrow()
-        gallery.changeMaxRetouchRoundCount(maxRetouchRoundCount)
         galleryRepository.saveAndFlush(gallery)
     }
 

@@ -11,11 +11,8 @@ import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
-import java.time.ZonedDateTime
-import org.hibernate.annotations.SQLRestriction
 
 @Entity
-@SQLRestriction("deleted_at is null")
 @Table(
     name = "workspace_members",
     uniqueConstraints = [
@@ -36,9 +33,6 @@ class WorkspaceMember(
     @Column(nullable = false, length = 20)
     var role: WorkspaceRole,
 ) : BaseEntity() {
-    @Column(name = "deleted_at")
-    var deletedAt: ZonedDateTime? = null
-
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     val id: Long? = null

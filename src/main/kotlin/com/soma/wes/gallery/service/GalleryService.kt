@@ -1,29 +1,21 @@
 package com.soma.wes.gallery.service
 
-import com.soma.wes.activity.service.ActivityRecorder
-import com.soma.wes.gallery.config.GalleryLifecycleProperties
 import com.soma.wes.gallery.domain.Gallery
-import com.soma.wes.gallery.dto.request.RequestSelectionIncreaseRequest
 import com.soma.wes.gallery.exception.GalleryException
 import com.soma.wes.gallery.exception.GalleryErrorCode
 import com.soma.wes.gallery.repository.requireWithLockById
 import com.soma.wes.workspace.repository.WorkspaceRepository
 import com.soma.wes.workspace.domain.WorkspaceType
-import com.soma.wes.gallery.dto.request.ChangeMaxRetouchRoundCountRequest
 import com.soma.wes.gallery.dto.request.ChangeMaxSelectablePhotoCountRequest
 import com.soma.wes.gallery.dto.request.ChangeSelectionDeadlineRequest
 import com.soma.wes.gallery.dto.request.ChangeShootTypeRequest
 import com.soma.wes.gallery.dto.request.CreateGalleryRequest
-import com.soma.wes.gallery.dto.request.ChangeWorkflowStatusRequest
 import com.soma.wes.gallery.dto.request.RenameGalleryRequest
 import com.soma.wes.gallery.dto.request.ReopenGalleryRequest
 import com.soma.wes.gallery.dto.response.GalleryResponse
 import com.soma.wes.gallery.repository.GalleryMemberRepository
 import com.soma.wes.gallery.repository.GalleryRepository
 import com.soma.wes.gallery.support.GalleryAccessPolicy
-import com.soma.wes.studio.exception.StudioErrorCode
-import com.soma.wes.studio.exception.StudioException
-import com.soma.wes.studio.repository.StudioRepository
 import com.soma.wes.workspace.domain.WorkspaceRole
 import com.soma.wes.workspace.repository.WorkspaceMemberRepository
 import com.soma.wes.selection.domain.PhotoSelection
@@ -38,14 +30,11 @@ import java.time.ZonedDateTime
 class GalleryService(
     private val galleryRepository: GalleryRepository,
     private val galleryMemberRepository: GalleryMemberRepository,
-    private val studioRepository: StudioRepository,
     private val workspaceMemberRepository: WorkspaceMemberRepository,
     private val galleryAccessPolicy: GalleryAccessPolicy,
     private val photoSelectionRepository: PhotoSelectionRepository,
     private val clock: Clock,
     private val workspaceRepository: WorkspaceRepository,
-    private val lifecycleProperties: GalleryLifecycleProperties,
-    private val activityRecorder: ActivityRecorder,
 ) {
 
     @Transactional
@@ -59,13 +48,11 @@ class GalleryService(
                 title = request.title,
                 selectionDeadline = request.selectionDeadline,
                 maxSelectablePhotoCount = request.maxSelectablePhotoCount,
-                maxRetouchRoundCount = request.maxRetouchRoundCount,
                 shootType = request.shootType,
                 at = ZonedDateTime.now(clock),
             ),
         )
         photoSelectionRepository.save(PhotoSelection(galleryId = gallery.requiredId))
-        activityRecorder.recordGallery(gallery.requiredId)
         return GalleryResponse.from(gallery)
     }
 
@@ -107,22 +94,6 @@ class GalleryService(
         gallery.requireWritable(ZonedDateTime.now(clock))
 
         gallery.changeMaxSelectablePhotoCount(request.maxSelectablePhotoCount)
-        activityRecorder.recordGallery(gallery.requiredId)
-        return GalleryResponse.from(gallery)
-    }
-
-    @Transactional
-    fun changeMaxRetouchRoundCount(
-        galleryId: Long,
-        userId: Long,
-        request: ChangeMaxRetouchRoundCountRequest,
-    ): GalleryResponse {
-        galleryAccessPolicy.requireManager(galleryId, userId)
-        val gallery = galleryRepository.requireWithLockById(galleryId)
-        gallery.requireWritable(ZonedDateTime.now(clock))
-
-        gallery.changeMaxRetouchRoundCount(request.maxRetouchRoundCount)
-        activityRecorder.recordGallery(gallery.requiredId)
         return GalleryResponse.from(gallery)
     }
 
@@ -134,7 +105,6 @@ class GalleryService(
         gallery.requireWritable(ZonedDateTime.now(clock))
 
         gallery.changeShootType(request.shootType)
-        activityRecorder.recordGallery(gallery.requiredId)
         return GalleryResponse.from(gallery)
     }
 
@@ -145,7 +115,6 @@ class GalleryService(
         gallery.requireWritable(ZonedDateTime.now(clock))
 
         gallery.rename(request.title)
-        activityRecorder.recordGallery(gallery.requiredId)
         return GalleryResponse.from(gallery)
     }
 
@@ -163,11 +132,7 @@ class GalleryService(
         val gallery = galleryRepository.requireWithLockById(galleryId)
         gallery.requireWritable(ZonedDateTime.now(clock))
 
-        if (request.selectionDeadline != null && gallery.planExpiresAt?.let { request.selectionDeadline.isAfter(it) } == true) {
-            throw GalleryException(GalleryErrorCode.INVALID_SELECTION_DEADLINE)
-        }
         gallery.changeSelectionDeadline(request.selectionDeadline, ZonedDateTime.now(clock))
-        activityRecorder.recordGallery(gallery.requiredId)
         return GalleryResponse.from(gallery)
     }
 
@@ -178,7 +143,6 @@ class GalleryService(
         gallery.requireWritable(ZonedDateTime.now(clock))
 
         gallery.open()
-        activityRecorder.recordGallery(gallery.requiredId)
         return GalleryResponse.from(gallery)
     }
 
@@ -188,24 +152,6 @@ class GalleryService(
         val gallery = galleryRepository.requireWithLockById(galleryId)
 
         gallery.close()
-        if (gallery.archivedUntil == null) lifecycleProperties.archivedRetentionDays?.let {
-            gallery.archivedUntil = ZonedDateTime.now(clock).plusDays(it.toLong())
-        }
-        activityRecorder.recordGallery(gallery.requiredId)
-        return GalleryResponse.from(gallery)
-    }
-
-    @Transactional
-    fun changeWorkflowStatus(
-        galleryId: Long,
-        userId: Long,
-        request: ChangeWorkflowStatusRequest,
-    ): GalleryResponse {
-        galleryAccessPolicy.requireManager(galleryId, userId)
-        val gallery = galleryRepository.requireWithLockById(galleryId)
-        gallery.requireWritable(ZonedDateTime.now(clock))
-        gallery.changeWorkflowStatus(request.workflowStatus)
-        activityRecorder.recordGallery(gallery.requiredId)
         return GalleryResponse.from(gallery)
     }
 
@@ -216,7 +162,6 @@ class GalleryService(
         gallery.requireWritable(ZonedDateTime.now(clock))
 
         gallery.reopen(request.selectionDeadline, ZonedDateTime.now(clock))
-        activityRecorder.recordGallery(gallery.requiredId)
         return GalleryResponse.from(gallery)
     }
 
@@ -233,40 +178,22 @@ class GalleryService(
         galleryAccessPolicy.requireManager(galleryId, userId)
         val gallery = galleryRepository.requireWithLockById(galleryId)
 
-        activityRecorder.recordGallery(galleryId)
         gallery.moveToTrash(ZonedDateTime.now(clock))
-    }
-
-    @Transactional
-    fun requestSelectionIncrease(galleryId: Long, userId: Long, request: RequestSelectionIncreaseRequest) {
-        galleryAccessPolicy.requireSelectionEditor(galleryId, userId)
-        val gallery = galleryRepository.requireWithLockById(galleryId)
-        photoSelectionRepository.findByGalleryId(galleryId)?.requireEditable()
-        if (workspaceRepository.findById(gallery.workspaceId).orElse(null)?.type != WorkspaceType.STUDIO ||
-            gallery.maxSelectablePhotoCount == null || request.requestedCount <= gallery.maxSelectablePhotoCount!! ||
-            request.message.orEmpty().length > 300
-        ) throw GalleryException(GalleryErrorCode.INVALID_INCREASE_REQUEST)
-        activityRecorder.recordGallery(galleryId)
     }
 
     private fun requireOperatingWorkspace(workspaceId: Long, userId: Long) {
         val workspace = workspaceRepository.findById(workspaceId).orElse(null)
-            ?: throw StudioException(StudioErrorCode.STUDIO_NOT_FOUND)
+            ?: throw GalleryException(GalleryErrorCode.GALLERY_ACCESS_DENIED)
         if (!workspaceMemberRepository.existsByWorkspaceIdAndUserIdAndRoleIn(
                 workspaceId,
                 userId,
                 WorkspaceRole.entries,
             )
         ) {
-            throw StudioException(StudioErrorCode.STUDIO_NOT_FOUND)
+            throw GalleryException(GalleryErrorCode.GALLERY_ACCESS_DENIED)
         }
         if (workspace.type == WorkspaceType.PERSONAL) {
             throw GalleryException(GalleryErrorCode.PERSONAL_CHECKOUT_REQUIRED)
-        }
-        if (studioRepository.existsById(workspaceId) &&
-            !studioRepository.existsByIdAndSuspendedAtIsNull(workspaceId)
-        ) {
-            throw StudioException(StudioErrorCode.STUDIO_NOT_FOUND)
         }
     }
 }

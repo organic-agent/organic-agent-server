@@ -119,14 +119,14 @@ class AnalysisJobEventRecorderTest @Autowired constructor(
 
             // when — 같은 트랜잭션에서 잡을 고치고, 없는 잡 번호로 이력을 남긴다(FK 위반)
             transactionTemplate.executeWithoutResult {
-                jdbcTemplate.update("UPDATE analysis_jobs SET attempts = 7 WHERE id = ?", jobId)
+                jdbcTemplate.update("UPDATE analysis_jobs SET concept_count = 7 WHERE id = ?", jobId)
                 eventRecorder.record(MISSING_JOB_ID, fixture.galleryId, AnalysisJobEventType.DONE)
             }
 
             // then — 예외가 올라오지 않고 잡의 변경은 남는다
-            val attempts = jdbcTemplate.queryForObject("SELECT attempts FROM analysis_jobs WHERE id = ?", Int::class.java, jobId)
+            val conceptCount = jdbcTemplate.queryForObject("SELECT concept_count FROM analysis_jobs WHERE id = ?", Int::class.java, jobId)
             assertSoftly { softly ->
-                softly.assertThat(attempts).isEqualTo(7)
+                softly.assertThat(conceptCount).isEqualTo(7)
                 softly.assertThat(eventRepository.findAllByJobIdOrderByIdAsc(MISSING_JOB_ID)).isEmpty()
             }
         }
