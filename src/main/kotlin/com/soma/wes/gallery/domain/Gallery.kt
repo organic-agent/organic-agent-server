@@ -1,0 +1,281 @@
+package com.soma.wes.gallery.domain
+
+import com.soma.wes.gallery.exception.GalleryErrorCode
+import com.soma.wes.gallery.exception.GalleryException
+import com.soma.wes.global.BaseEntity
+import com.soma.wes.billing.domain.GalleryPlan
+import jakarta.persistence.Column
+import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
+import jakarta.persistence.GeneratedValue
+import jakarta.persistence.GenerationType
+import jakarta.persistence.Id
+import jakarta.persistence.Index
+import jakarta.persistence.Table
+import org.hibernate.annotations.SQLRestriction
+import java.time.ZonedDateTime
+
+/**
+ * 휴지통에 든 갤러리([moveToTrash])는 `@SQLRestriction`이 모든 JPA 조회에서 걸러낸다.
+ * 갤러리 조회 대부분이 [com.soma.wes.gallery.support.GalleryAccessPolicy]의 `findById` 한 관문을
+ * 지나므로, 갤러리를 숨기면 그 안의 사진·폴더·앨범·협업 링크도 404로 함께 닫힌다. 사진 행은
+ * 건드리지 않는다 — 그래야 복원이 갤러리를 지우기 전 모습 그대로 되살린다. 휴지통 화면과
+ * 복원·물리 삭제는 이 필터를 우회하는 trash 도메인의 네이티브 SQL이 담당한다.
+ */
+@Entity
+@SQLRestriction("deleted_at is null")
+@Table(
+    name = "galleries",
+    indexes = [
+        Index(name = "idx_galleries_workspace_id", columnList = "workspace_id"),
+        Index(name = "idx_galleries_created_by_user_id", columnList = "created_by_user_id"),
+    ],
+)
+class Gallery(
+
+    @Column(name = "workspace_id", nullable = false, updatable = false)
+    val workspaceId: Long,
+
+    @Column(name = "created_by_user_id", updatable = false)
+    val createdByUserId: Long? = null,
+
+    @Column(nullable = false, length = 100)
+    var title: String,
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    var status: GalleryStatus = GalleryStatus.DRAFT,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "workflow_status", nullable = false, length = 20)
+    var workflowStatus: GalleryWorkflowStatus = GalleryWorkflowStatus.DRAFT,
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    var stage: GalleryStage = GalleryStage.UPLOAD,
+
+    @Column(name = "selection_deadline")
+    var selectionDeadline: ZonedDateTime? = null,
+
+    @Column(name = "max_selectable_photo_count")
+    var maxSelectablePhotoCount: Int? = null,
+
+    /** 계약상 보정 요청 가능 횟수. [maxSelectablePhotoCount]와 같은 이유로 갤러리에 산다. */
+    @Column(name = "max_retouch_round_count")
+    var maxRetouchRoundCount: Int? = null,
+
+    /** 촬영 종류. AI 폴더의 컨셉 목록을 고르는 키다 ([ShootType] 참조). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "shoot_type", nullable = false, length = 20)
+    var shootType: ShootType = ShootType.REHEARSAL,
+
+) : BaseEntity() {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    val id: Long? = null
+
+    val requiredId: Long
+        get() = checkNotNull(id) { "저장되지 않은 갤러리입니다." }
+
+    /** 휴지통에 들어간 시각. null이면 살아 있는 갤러리다. 자세한 규칙은 클래스 KDoc에. */
+    @Column(name = "deleted_at")
+    var deletedAt: ZonedDateTime? = null
+        protected set
+
+    fun moveToTrash(at: ZonedDateTime) {
+        deletedAt = at
+    }
+
+    val isVisibleToMember: Boolean
+        get() = status != GalleryStatus.DRAFT
+
+    fun isDeadlinePassed(at: ZonedDateTime): Boolean =
+        selectionDeadline?.isBefore(at) ?: false
+
+    fun rename(title: String) {
+        validateTitle(title)
+
+        this.title = title
+    }
+
+    fun changeMaxSelectablePhotoCount(maxSelectablePhotoCount: Int?) {
+        validateMaxSelectablePhotoCount(maxSelectablePhotoCount)
+
+        this.maxSelectablePhotoCount = maxSelectablePhotoCount
+    }
+
+    fun changeMaxRetouchRoundCount(maxRetouchRoundCount: Int?) {
+        if (maxRetouchRoundCount != null && maxRetouchRoundCount < MIN_RETOUCH_ROUND_COUNT) {
+            throw GalleryException(GalleryErrorCode.INVALID_MAX_RETOUCH_ROUND_COUNT)
+        }
+
+        this.maxRetouchRoundCount = maxRetouchRoundCount
+    }
+
+    fun changeShootType(shootType: ShootType) {
+        this.shootType = shootType
+    }
+
+    fun changeSelectionDeadline(selectionDeadline: ZonedDateTime?, at: ZonedDateTime) {
+        validateDeadlineNotPassed(selectionDeadline, at)
+
+        this.selectionDeadline = selectionDeadline
+    }
+
+    fun open() {
+        if (status != GalleryStatus.DRAFT) {
+            throw GalleryException(GalleryErrorCode.INVALID_STATUS_TRANSITION)
+        }
+        status = GalleryStatus.OPEN
+        stage = GalleryStage.SELECTION_IN_PROGRESS
+    }
+
+    fun close() {
+        if (stage == GalleryStage.ARCHIVED) return
+        if (status == GalleryStatus.DRAFT) {
+            throw GalleryException(GalleryErrorCode.INVALID_STATUS_TRANSITION)
+        }
+        status = GalleryStatus.CLOSED
+        stage = GalleryStage.ARCHIVED
+        workflowStatus = GalleryWorkflowStatus.ARCHIVED
+    }
+
+    fun reopen(selectionDeadline: ZonedDateTime?, at: ZonedDateTime) {
+        if (stage == GalleryStage.ARCHIVED || (status != GalleryStatus.CLOSED && stage != GalleryStage.SELECTION_IN_PROGRESS)) {
+            throw GalleryException(GalleryErrorCode.INVALID_STATUS_TRANSITION)
+        }
+        validateDeadlineNotPassed(selectionDeadline, at)
+
+        status = GalleryStatus.OPEN
+        stage = GalleryStage.SELECTION_IN_PROGRESS
+        this.selectionDeadline = selectionDeadline
+    }
+
+    fun changeWorkflowStatus(workflowStatus: GalleryWorkflowStatus) {
+        this.workflowStatus = workflowStatus
+        if (workflowStatus == GalleryWorkflowStatus.ARCHIVED) {
+            stage = GalleryStage.ARCHIVED
+        }
+    }
+
+    @Column(name = "photo_organization_required", nullable = false)
+    var photoOrganizationRequired: Boolean = false
+
+    @Column(name = "folders_saved_at")
+    var foldersSavedAt: ZonedDateTime? = null
+
+    @Column(name = "retouch_confirmed_at")
+    var retouchConfirmedAt: ZonedDateTime? = null
+
+    @Column(name = "archived_until")
+    var archivedUntil: ZonedDateTime? = null
+
+    @Column(name = "plan_expires_at")
+    var planExpiresAt: ZonedDateTime? = null
+
+    @Column(name = "plan_max_photo_count")
+    var planMaxPhotoCount: Int? = null
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "plan_type", nullable = true, length = 10, updatable = false)
+    var planType: GalleryPlan? = null
+
+    fun markFoldersSaved(at: ZonedDateTime) {
+        if (foldersSavedAt != null) throw GalleryException(GalleryErrorCode.FOLDERS_ALREADY_SAVED)
+        foldersSavedAt = at
+    }
+
+    fun markRetouchConfirmed(at: ZonedDateTime) {
+        retouchConfirmedAt = at
+        status = GalleryStatus.CLOSED
+        stage = GalleryStage.ARCHIVED
+        workflowStatus = GalleryWorkflowStatus.ARCHIVED
+    }
+
+    fun requireWritable(at: ZonedDateTime) {
+        if (stage == GalleryStage.ARCHIVED || planExpiresAt?.let { !it.isAfter(at) } == true) {
+            throw GalleryException(GalleryErrorCode.GALLERY_ARCHIVED)
+        }
+    }
+
+    fun markSelectionCompleted() {
+        stage = GalleryStage.SELECTION_COMPLETED
+    }
+
+    fun markSelectionInProgress() {
+        stage = GalleryStage.SELECTION_IN_PROGRESS
+    }
+
+    fun markRetouchStarted() {
+        stage = GalleryStage.RETOUCH
+    }
+
+    fun markDeliveryReady() {
+        stage = GalleryStage.DELIVERY
+    }
+
+    companion object {
+
+        /** 0장짜리 계약은 없다. 장수를 정하지 않는 계약은 null로 둔다. */
+        const val MIN_SELECTABLE_PHOTO_COUNT = 1
+
+        /** 0회짜리 보정 계약은 없다. 횟수를 정하지 않는 계약은 null(무제한)로 둔다. */
+        const val MIN_RETOUCH_ROUND_COUNT = 1
+        const val MAX_TITLE_LENGTH = 100
+
+        fun create(
+            workspaceId: Long,
+            createdByUserId: Long,
+            title: String,
+            selectionDeadline: ZonedDateTime?,
+            maxSelectablePhotoCount: Int?,
+            maxRetouchRoundCount: Int?,
+            shootType: ShootType,
+            at: ZonedDateTime,
+        ): Gallery {
+            validateTitle(title)
+            validateDeadlineNotPassed(selectionDeadline, at)
+            validateMaxSelectablePhotoCount(maxSelectablePhotoCount)
+            validateMaxRetouchRoundCount(maxRetouchRoundCount)
+            return Gallery(
+                workspaceId = workspaceId,
+                createdByUserId = createdByUserId,
+                title = title,
+                selectionDeadline = selectionDeadline,
+                maxSelectablePhotoCount = maxSelectablePhotoCount,
+                maxRetouchRoundCount = maxRetouchRoundCount,
+                shootType = shootType,
+            ).also { it.photoOrganizationRequired = true }
+        }
+
+        private fun validateMaxSelectablePhotoCount(maxSelectablePhotoCount: Int?) {
+            if (maxSelectablePhotoCount != null && maxSelectablePhotoCount < MIN_SELECTABLE_PHOTO_COUNT) {
+                throw GalleryException(GalleryErrorCode.INVALID_MAX_SELECTABLE_PHOTO_COUNT)
+            }
+        }
+
+        private fun validateMaxRetouchRoundCount(maxRetouchRoundCount: Int?) {
+            if (maxRetouchRoundCount != null && maxRetouchRoundCount < MIN_RETOUCH_ROUND_COUNT) {
+                throw GalleryException(GalleryErrorCode.INVALID_MAX_RETOUCH_ROUND_COUNT)
+            }
+        }
+
+        /**
+         * 컨트롤러의 `@Valid`와 겹치지만 남겨 둔다. bean validation은 컨트롤러를 지나는 요청에만
+         * 돌아서, 서비스가 직접 제목을 정해 넣는 경로는 이 문이 유일한 검증이다.
+         */
+        private fun validateTitle(title: String) {
+            require(title.isNotBlank() && title.length <= MAX_TITLE_LENGTH) {
+                "갤러리 제목은 비어 있을 수 없고 $MAX_TITLE_LENGTH 자 이하여야 합니다."
+            }
+        }
+
+        private fun validateDeadlineNotPassed(selectionDeadline: ZonedDateTime?, at: ZonedDateTime) {
+            if (selectionDeadline != null && selectionDeadline.isBefore(at)) {
+                throw GalleryException(GalleryErrorCode.INVALID_SELECTION_DEADLINE)
+            }
+        }
+    }
+}

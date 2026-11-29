@@ -13,7 +13,6 @@ concurrency:
 
 env:
   PUBLIC_IMAGE_BASENAME: wes-api
-  ADMIN_IMAGE_BASENAME: wes-admin-api
   # EC2 아키텍처와 맞아야 한다. Graviton(t4g·m7g·c7g 등)이면 linux/arm64,
   # 그 외 t3·m5 등 인텔/AMD 계열이면 linux/amd64.
   # 어긋나면 컨테이너가 `exec format error`로 즉시 죽는다.
@@ -34,9 +33,7 @@ jobs:
     outputs:
       owner_lowercase: ${{ steps.image_meta.outputs.owner_lowercase }}
       public_image_name: ${{ steps.image_meta.outputs.public_image_name }}
-      admin_image_name: ${{ steps.image_meta.outputs.admin_image_name }}
       deploy_ready: ${{ steps.deploy_gate.outputs.ready }}
-      admin_deploy_ready: ${{ steps.deploy_gate.outputs.admin_ready }}
 
     steps:
       - name: 체크아웃
@@ -48,20 +45,12 @@ jobs:
         id: deploy_gate
         env:
           DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEV_DEPLOY_ROLE_ARN }}
-          ADMIN_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEV_ADMIN_API_DEPLOY_ROLE_ARN }}
         run: |
           if [ -n "$DEPLOY_ROLE_ARN" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "::notice::AWS_DEV_DEPLOY_ROLE_ARN 시크릿이 없어 dev 배포를 건너뜁니다 (이미지 빌드·푸쉬만 수행)"
-          fi
-          # 관리자 호스트(wes-dev-admin)는 dev 환경보다 늦게 붙는다. 시크릿이 없으면 관리자 API 배포만 건너뛴다.
-          if [ -n "$ADMIN_DEPLOY_ROLE_ARN" ]; then
-            echo "admin_ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "admin_ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::AWS_DEV_ADMIN_API_DEPLOY_ROLE_ARN 시크릿이 없어 dev 관리자 API 배포를 건너뜁니다"
           fi
 
       - name: JDK 21 설정
@@ -79,16 +68,11 @@ jobs:
           key: gradle-build-cache-${{ runner.os }}-${{ github.sha }}
           restore-keys: gradle-build-cache-${{ runner.os }}-
 
-      # 테스트는 PR의 공통 CI가 이미 돌렸고, develop에 합쳐진 결과는 공통 CI(push)가 배포와 나란히 다시 돌린다 — 배포는 기다리지 않는다.
-      # 예외: sync-develop.yml이 develop을 main 위로 rebase하고 직접 띄운 실행(workflow_dispatch)은 공통 CI가 돌지 않으므로 여기서 테스트까지 한다.
+      # 측정용 브랜치라 공통 CI 를 두지 않는다. 테스트는 push 전에 로컬에서 돌린다.
       - name: JAR 빌드
         run: |
           chmod +x ./gradlew
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            ./gradlew build --no-daemon
-          else
-            ./gradlew :wes-api:bootJar :wes-admin-api:bootJar --no-daemon
-          fi
+          ./gradlew :wes-api:bootJar --no-daemon
 
       - name: Docker Buildx 설정
         uses: docker/setup-buildx-action@v3
@@ -109,7 +93,6 @@ jobs:
 
           echo "owner_lowercase=${OWNER_LOWERCASE}" >> "$GITHUB_OUTPUT"
           echo "public_image_name=ghcr.io/${OWNER_LOWERCASE}/${PUBLIC_IMAGE_BASENAME}" >> "$GITHUB_OUTPUT"
-          echo "admin_image_name=ghcr.io/${OWNER_LOWERCASE}/${ADMIN_IMAGE_BASENAME}" >> "$GITHUB_OUTPUT"
 
       - name: 공개 API 이미지 빌드 및 푸쉬
         uses: docker/build-push-action@v6
@@ -121,17 +104,6 @@ jobs:
           tags: ${{ steps.image_meta.outputs.public_image_name }}:${{ github.sha }}
           cache-from: type=gha,scope=wes-api
           cache-to: type=gha,mode=max,scope=wes-api
-
-      - name: 관리자 API 이미지 빌드 및 푸쉬
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: Dockerfile.admin-api
-          platforms: ${{ env.PLATFORM }}
-          push: true
-          tags: ${{ steps.image_meta.outputs.admin_image_name }}:${{ github.sha }}
-          cache-from: type=gha,scope=wes-admin-api
-          cache-to: type=gha,mode=max,scope=wes-admin-api
 
   # --- Job 2: 배포 (SSM Run Command) ---
   # SSH 대신 SSM을 쓴다: 보안그룹에 22번 인바운드가 없고(인프라 기본값), EC2 퍼블릭 IP는
@@ -255,128 +227,3 @@ jobs:
           aws ssm put-parameter --name "${PARAMETER_PREFIX}/app.deploy.image-tag" --type String \
             --value "$PREV_TAG" --overwrite >/dev/null
           echo "::warning::배포 묶음·이미지 태그를 직전 릴리스 ${PREV_TAG} 로 되돌렸다"
-
-  # 공개 API가 Flyway migration을 끝낸 뒤에만 관리자 API를 교체한다. 운영 cd-prod.yml의 deploy-admin과 같은 단계이고,
-  # 대상 인스턴스·롤·compose·관리자 Parameter Store 프리픽스만 dev 것이다.
-  deploy-admin:
-    name: dev 비공개 관리자 API 배포
-    needs: [build-and-push, deploy-public]
-    if: needs.build-and-push.outputs.admin_deploy_ready == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: read
-      id-token: write
-
-    env:
-      OWNER_LOWERCASE: ${{ needs.build-and-push.outputs.owner_lowercase }}
-      IMAGE_TAG: ${{ github.sha }}
-      AWS_REGION: ap-northeast-2
-      INSTANCE_NAME_TAG: wes-dev-admin
-      ADMIN_PARAMETER_PREFIX: /wes/admin-api/dev
-
-    steps:
-      - name: 관리자 compose 파일 체크아웃
-        uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            docker-compose.admin-api.dev.yml
-            deploy/wes-admin-alloy-egress.service
-            monitoring/config.admin.alloy
-            scripts/deploy/configure-admin-alloy-egress.sh
-            scripts/deploy/deploy-admin-api-ssm.sh
-          sparse-checkout-cone-mode: false
-
-      # 공개 API 배포 역할을 넓히지 않고 wes-dev-admin에만 명령 가능한 전용 역할을 사용한다(infra environments/dev admin_api_deploy).
-      - name: 관리자 배포 AWS 자격증명 설정
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_DEV_ADMIN_API_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: 관리자 인스턴스 조회
-        id: admin_instance
-        run: |
-          INSTANCE_ID=$(aws ec2 describe-instances \
-            --filters "Name=tag:Name,Values=${INSTANCE_NAME_TAG}" 'Name=instance-state-name,Values=running' \
-            --query 'Reservations[0].Instances[0].InstanceId' --output text)
-
-          if [ -z "$INSTANCE_ID" ] || [ "$INSTANCE_ID" = "None" ]; then
-            echo "실행 중인 ${INSTANCE_NAME_TAG} 인스턴스가 없습니다" >&2
-            exit 1
-          fi
-          echo "id=$INSTANCE_ID" >> "$GITHUB_OUTPUT"
-
-      - name: 관리자 API 교체 및 내부 헬스체크
-        run: |
-          INSTANCE_ID="${{ steps.admin_instance.outputs.id }}"
-          COMPOSE_B64=$(base64 -w0 docker-compose.admin-api.dev.yml)
-          ALLOY_B64=$(base64 -w0 monitoring/config.admin.alloy)
-          ALLOY_EGRESS_B64=$(base64 -w0 scripts/deploy/configure-admin-alloy-egress.sh)
-          # 부팅 때 Loki 주소를 읽는 유닛의 파라미터 경로를 dev 관리자 프리픽스로 바꿔 보낸다 — dev 호스트 롤은 운영 프리픽스를 못 읽는다.
-          sed "s|^Environment=LOKI_PARAMETER=/wes/admin-api/prod/|Environment=LOKI_PARAMETER=${ADMIN_PARAMETER_PREFIX}/|" \
-            deploy/wes-admin-alloy-egress.service > alloy-egress.dev.service
-          grep -Fxq "Environment=LOKI_PARAMETER=${ADMIN_PARAMETER_PREFIX}/app.logging.loki-url" alloy-egress.dev.service
-          ALLOY_EGRESS_UNIT_B64=$(base64 -w0 alloy-egress.dev.service)
-
-          jq -n \
-            --arg owner_lowercase "$OWNER_LOWERCASE" \
-            --arg image_tag "$IMAGE_TAG" \
-            --arg aws_region "$AWS_REGION" \
-            --arg admin_parameter_prefix "$ADMIN_PARAMETER_PREFIX" \
-            --arg admin_image_basename "$ADMIN_IMAGE_BASENAME" \
-            --arg github_actor "${{ github.actor }}" \
-            --arg github_token "${{ secrets.GITHUB_TOKEN }}" \
-            --arg compose_b64 "$COMPOSE_B64" \
-            --arg alloy_b64 "$ALLOY_B64" \
-            --arg alloy_egress_b64 "$ALLOY_EGRESS_B64" \
-            --arg alloy_egress_unit_b64 "$ALLOY_EGRESS_UNIT_B64" \
-            --rawfile script scripts/deploy/deploy-admin-api-ssm.sh \
-            '
-              def env_line($name; $value):
-                "export \($name)=\($value | @sh)\n";
-              {
-                commands: [
-                  env_line("OWNER_LOWERCASE"; $owner_lowercase)
-                  + env_line("IMAGE_TAG"; $image_tag)
-                  + env_line("AWS_REGION"; $aws_region)
-                  + env_line("ADMIN_PARAMETER_PREFIX"; $admin_parameter_prefix)
-                  + env_line("ADMIN_IMAGE_BASENAME"; $admin_image_basename)
-                  + env_line("GITHUB_ACTOR"; $github_actor)
-                  + env_line("GITHUB_TOKEN"; $github_token)
-                  + env_line("COMPOSE_B64"; $compose_b64)
-                  + env_line("ALLOY_B64"; $alloy_b64)
-                  + env_line("ALLOY_EGRESS_B64"; $alloy_egress_b64)
-                  + env_line("ALLOY_EGRESS_UNIT_B64"; $alloy_egress_unit_b64)
-                  + $script
-                ]
-              }
-            ' > admin_params.json
-
-          COMMAND_ID=$(aws ssm send-command \
-            --document-name AWS-RunShellScript \
-            --instance-ids "$INSTANCE_ID" \
-            --comment "wes-admin-api dev deploy ${{ github.sha }}" \
-            --timeout-seconds 1800 \
-            --parameters file://admin_params.json \
-            --query 'Command.CommandId' --output text)
-
-          # Include the lock wait, target health window, and a full rollback health window.
-          STATUS=Pending
-          for i in $(seq 1 180); do
-            STATUS=$(aws ssm get-command-invocation \
-              --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" \
-              --query Status --output text 2>/dev/null || echo Pending)
-            case "$STATUS" in
-              Success|Failed|Cancelled|TimedOut) break ;;
-            esac
-            sleep 10
-          done
-
-          aws ssm get-command-invocation \
-            --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" \
-            --query '{status:Status,stdout:StandardOutputContent,stderr:StandardErrorContent}' \
-            --output json \
-            | jq -r '"--- status: \(.status)\n--- stdout ---\n\(.stdout)\n--- stderr ---\n\(.stderr)"'
-
-          [ "$STATUS" = "Success" ]

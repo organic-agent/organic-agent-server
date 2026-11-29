@@ -12,8 +12,6 @@ services:
       - SERVER_PORT=8080
       # 헬스(actuator)를 별도 포트·별도 Tomcat 스레드로 뺀다(#313 W5b). 사용자 요청이 본 포트 스레드를 다 쥐어도 ALB liveness 가
       # 줄 서지 않는다 — A-4a(10-17)에서 CPU 가 차자 본 포트 /livez 가 3초를 넘겨 ASG 가 멀쩡한 서버를 3번 갈았다.
-      # ALB 는 8090 /actuator/health/liveness, 배포 스크립트는 8090 /actuator/health/readiness(DB 포함)를 본다.
-      - MANAGEMENT_SERVER_PORT=8090
       - AWS_REGION=ap-northeast-2
       - TZ=Asia/Seoul
       # 힙 상한을 서버 메모리 안에 둔다(#274 A-1). t4g.micro 904MB에서 다른 프로세스 ≈ 200MB · JVM 힙 밖 ≈ 180MB를 빼면
@@ -23,10 +21,10 @@ services:
       # Full GC로 최대 15초 멈췄다(R-3-c). G1은 짧게 나눠 치워 응답 꼬리를 줄이고, 자체 메모리는 힙의 수 % 정도다.
       # #313(10-16): micro 2대에서 이 값(+ 힙 밖 줄이기 조정 #318)으로도 GC 멈춤 6~19초 · ALB 이탈 · ASG 교체가 이어져(A-2m)
       # dev 서버를 운영과 같은 t4g.small 로 올렸다(infra #114). 그래서 JVM 값도 운영 compose 와 같게 둔다.
-      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -Xmx448m -Xlog:gc:file=/var/log/spring/gc.log:time,uptime,level,tags:filecount=5,filesize=5m
+      # 기준선: JVM 은 기본값에 힙 비율만(10-08 설정). GC 로그는 관측용이라 켠다.
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75 -Xlog:gc:file=/var/log/spring/gc.log:time,uptime,level,tags:filecount=5,filesize=5m
     ports:
       - "8080:8080"
-      - "8090:8090"
     read_only: true
     cap_drop:
       - ALL
