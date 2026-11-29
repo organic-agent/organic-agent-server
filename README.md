@@ -57,5 +57,7 @@
 ./gradlew test                   # Docker 필요 (Testcontainers pgvector)
 ```
 
+부하 측정 도구와 회차 순서는 `scripts/load/README.md` 에 있다.
+
 `develop` 에 push 하면 GitHub Actions 가 dev 에 배포한다(`.github/workflows/cd-dev.yml`). 측정 중에는 `main` 에 push 하지 않는다 —
 원본 저장소의 `sync-develop` 이 `develop` 을 `main` 위로 rebase 해 force push 할 수 있다. dev 인프라 값(Terraform)과 전환 전 값은 `bench/` 에 있다.

@@ -8,23 +8,16 @@
     ③ POST /api/v1/galleries/{id}/photos/complete     → UPLOADED
     마지막 사진 뒤 POST /api/v1/galleries/{id}/ai-analysis (웹의 "업로드 큐가 비면 잡 요청" 자리)
 
-subcommands
-    studio  재생용 dev 스튜디오를 만든다 — 부른 사용자가 OWNER (dev에 스튜디오 워크스페이스가 없을 때 한 번)
-    seed  운영 원본 갤러리의 사진을 dev 버킷 씨앗 폴더로 복사하고 시각표(JSON)를 만든다 (scripts/load/upload/seed-dev.sh 가 부른다)
-    run   시각표대로 갤러리 N개를 재생한다 (scripts/load/upload/replay.sh 가 부른다)
-
-dev 전용이다. 운영 API·버킷에는 쓰지 않는다(seed 는 운영 버킷을 읽기만 한다).
+dev 전용이다. 운영 API·버킷에는 쓰지 않는다. scripts/load/replay.sh 가 부른다.
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
-import csv
 import hashlib
 import hmac
 import json
-import os
 import sys
 import threading
 import time
@@ -32,14 +25,13 @@ import urllib.error
 import urllib.request
 import uuid
 from urllib.parse import urlparse
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import boto3
 from botocore.config import Config
 
 REGION = "ap-northeast-2"
-SEED_PREFIX = "load-seed"
 ISSUE_BATCH = 100          # 웹이 업로드 URL을 받는 묶음 크기
 COMPLETE_FLUSH_SECONDS = 1.0
 COMPLETE_MAX_BATCH = 100
@@ -73,86 +65,6 @@ def ssm(name: str, decrypt: bool = False) -> str:
 def s3_client():
     return boto3.client("s3", region_name=REGION,
                         config=Config(max_pool_connections=128, retries={"max_attempts": 6, "mode": "standard"}))
-
-
-# ─────────────────────────────── studio ───────────────────────────────
-
-def cmd_studio(args: argparse.Namespace) -> None:
-    require_dev(args.api, args.ssm_prefix)
-    secret = ssm(f"{args.ssm_prefix}/jwt.secret", decrypt=True)
-    api = Api(args.api, mint_jwt(secret, args.user_id, args.role, args.provider_id, ttl_seconds=600))
-    _, body = api.post("/api/v1/studios", {"name": args.name, "galleryUrl": args.gallery_url}, attempts=1)
-    wid = body.get("workspaceId") or body.get("id")
-    log(f"스튜디오 만듦 — 응답 {json.dumps(body, ensure_ascii=False)[:300]}")
-    print(f"\n재생 인자: --workspace-id {wid} --user-id {args.user_id} --role {args.role} --provider-id {args.provider_id}")
-
-
-# ─────────────────────────────── seed ───────────────────────────────
-
-def cmd_seed(args: argparse.Namespace) -> None:
-    src_bucket = ssm(f"{args.src_ssm_prefix}/app.storage.bucket")
-    require_dev_prefix(args.ssm_prefix)   # 씨앗은 dev 버킷에만 쓴다(API 는 쓰지 않음)
-    dst_bucket = ssm(f"{args.ssm_prefix}/app.storage.bucket")
-    if "dev" not in dst_bucket:
-        sys.exit(f"씨앗 대상이 dev 버킷이 아니다: {dst_bucket}")
-    s3 = s3_client()
-
-    with open(args.csv, newline="", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f, fieldnames=["storage_key", "file_name", "content_type", "display_order",
-                                                    "issue_offset", "upload_offset"]))
-    log(f"원본 {args.source} · {len(rows)}장 · {src_bucket} → {dst_bucket}/{SEED_PREFIX}/{args.source}/")
-
-    def one(row: dict) -> dict:
-        key = row["storage_key"]
-        seed_key = f"{SEED_PREFIX}/{args.source}/{key.rsplit('/', 1)[-1]}"
-        head = s3.head_object(Bucket=src_bucket, Key=key, ChecksumMode="ENABLED")
-        size, crc = head["ContentLength"], head.get("ChecksumCRC32C")
-        try:
-            existing = s3.head_object(Bucket=dst_bucket, Key=seed_key)
-            copied = existing["ContentLength"] != size
-        except s3.exceptions.ClientError:
-            copied = True
-        if copied:
-            s3.copy_object(CopySource={"Bucket": src_bucket, "Key": key}, Bucket=dst_bucket, Key=seed_key,
-                           ContentType=row["content_type"].lower(), MetadataDirective="REPLACE",
-                           ChecksumAlgorithm="CRC32C")
-        if not crc:  # 브라우저 업로드는 CRC32C를 서명하므로 보통 있다. 없으면 복사본에서 읽는다.
-            crc = s3.head_object(Bucket=dst_bucket, Key=seed_key, ChecksumMode="ENABLED").get("ChecksumCRC32C")
-        return {
-            "seed_key": seed_key,
-            "file_name": row["file_name"],
-            "content_type": row["content_type"].lower(),
-            "size": size,
-            "crc32c": crc,
-            "display_order": int(row["display_order"]),
-            "issue_offset": float(row["issue_offset"]),
-            "upload_offset": float(row["upload_offset"]),
-        }
-
-    photos, done = [], 0
-    with ThreadPoolExecutor(max_workers=32) as pool:
-        for fut in as_completed([pool.submit(one, r) for r in rows]):
-            photos.append(fut.result())
-            done += 1
-            if done % 500 == 0 or done == len(rows):
-                log(f"씨앗 {done}/{len(rows)}")
-
-    photos.sort(key=lambda p: (p["upload_offset"], p["display_order"]))
-    missing = [p for p in photos if not p["crc32c"]]
-    if missing:
-        sys.exit(f"CRC32C를 구하지 못한 사진 {len(missing)}장 — 시각표를 쓰지 않는다")
-    timetable = {
-        "source_gallery": args.source,
-        "bucket": dst_bucket,
-        "photos": photos,
-        "upload_span_seconds": max(p["upload_offset"] for p in photos),
-        "total_bytes": sum(p["size"] for p in photos),
-    }
-    os.makedirs(os.path.dirname(args.out), exist_ok=True)
-    with open(args.out, "w", encoding="utf-8") as f:
-        json.dump(timetable, f, ensure_ascii=False)
-    log(f"시각표 {args.out} · {len(photos)}장 · 업로드 {timetable['upload_span_seconds']:.0f}초 · "
-        f"{timetable['total_bytes'] / 1e9:.2f}GB")
 
 
 # ─────────────────────────────── run ───────────────────────────────
@@ -241,12 +153,10 @@ def cmd_run(args: argparse.Namespace) -> None:
     log(f"재생 {args.label} · 갤러리 {args.count}개 · 간격 {args.stagger:.0f}초 · {speed}배속 · 갤러리당 {len(photos)}장 · "
         f"업로드 {span:.0f}초 · {args.api}")
 
-    # 갤러리 만들기 (스튜디오 갤러리 — 사진 수 한도 없음)
+    # 갤러리 만들기 (개인 갤러리 — 사진 수 한도 없음)
     runs: list[GalleryRun] = []
-    workspace_ids = [int(w) for w in str(args.workspace_id).split(",")]
     for k in range(args.count):
-        _, body = api.post("/api/v1/galleries", {
-            "workspaceId": workspace_ids[k % len(workspace_ids)],
+        _, body = api.post("/api/v1/galleries/personal", {
             "title": f"[부하 {args.label}] {k + 1}/{args.count}",
             "shootType": "REHEARSAL",
         })
@@ -254,7 +164,7 @@ def cmd_run(args: argparse.Namespace) -> None:
         if not gid:
             sys.exit(f"갤러리 id를 응답에서 찾지 못했다: {list(body)[:10]}")
         runs.append(GalleryRun(index=k, gallery_id=int(gid), t0=0.0, slots=[Slot(p) for p in photos]))
-        log(f"갤러리 {k + 1}/{args.count} 만듦 → id {gid} (워크스페이스 {workspace_ids[k % len(workspace_ids)]})")
+        log(f"갤러리 {k + 1}/{args.count} 만듦 → id {gid}")
 
     start = time.time() + args.start_delay
     for r in runs:
@@ -378,54 +288,26 @@ def cmd_run(args: argparse.Namespace) -> None:
         print(f"{r.gallery_id:>8} {len(r.slots):>6} {r.completed:>6} {r.copy_errors:>4} {r.issue_errors:>8} "
               f"{(r.finished_at or time.time()) - r.t0:>12.0f} {p95:>12.2f} {late[-1] if late else 0:>8.2f} "
               f"{r.issue_late_max:>12.2f} {str((r.job or {}).get('jobId')):>6}")
-    print(f"\ntimeline: scripts/load/timeline.sh dev --label {args.label} --ids {','.join(str(r.gallery_id) for r in runs)} "
-          f"--limit {args.limit_minutes}min --events")
+    print(f"\n갤러리 ids: {','.join(str(r.gallery_id) for r in runs)}")
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = p.add_subparsers(dest="cmd", required=True)
-
-    st = sub.add_parser("studio", help="재생용 dev 스튜디오 만들기")
-    st.add_argument("--user-id", type=int, required=True, help="OWNER가 될 dev 사용자")
-    st.add_argument("--role", default="USER")
-    st.add_argument("--provider-id", default="load-replay")
-    st.add_argument("--name", default="부하 측정 스튜디오")
-    st.add_argument("--gallery-url", default="load-test-studio", help="소문자·숫자·하이픈 3~50자, dev에서 안 쓰인 값")
-    st.add_argument("--api", required=True, help="API 주소 — 부르는 bash 가 scripts/lib/env.sh 의 API_BASE 로 넘긴다")
-    st.add_argument("--ssm-prefix", required=True, help="JWT 비밀을 읽을 SSM 프리픽스(env.sh 의 SSM_PREFIX)")
-    st.set_defaults(fn=cmd_studio)
-
-    s = sub.add_parser("seed", help="운영 원본 → dev 씨앗 폴더 + 시각표")
-    s.add_argument("--source", type=int, required=True, help="운영 원본 갤러리 id")
-    s.add_argument("--csv", required=True, help="seed-dev.sh 가 운영 DB에서 뽑은 CSV")
-    s.add_argument("--out", required=True, help="시각표 JSON 경로")
-    s.add_argument("--src-ssm-prefix", required=True, help="원본 버킷을 읽을 환경의 SSM 프리픽스(읽기만)")
-    s.add_argument("--ssm-prefix", required=True, help="씨앗을 쓸 dev 환경의 SSM 프리픽스")
-    s.set_defaults(fn=cmd_seed)
-
-    r = sub.add_parser("run", help="시각표대로 dev 갤러리 N개 재생")
-    r.add_argument("--timetable", required=True)
-    r.add_argument("--label", required=True, help="회차 ID (B-2-1 등)")
-    r.add_argument("--count", type=int, default=1)
-    r.add_argument("--stagger", type=float, default=0.0, help="갤러리 사이 시작 간격(초)")
-    r.add_argument("--speed", type=float, default=1.0, help="재생 배속 (2 = 회선 2배)")
-    r.add_argument("--workspace-id", required=True,
-                   help="dev 스튜디오 워크스페이스 — 쉼표 목록이면 갤러리마다 차례로 (1,6,7 → 1·6·7·1…). 실제 작가 N명은 스튜디오도 N개")
-    r.add_argument("--user-id", type=int, required=True, help="그 워크스페이스 멤버인 dev 사용자")
-    r.add_argument("--role", default="USER")
-    r.add_argument("--provider-id", default="load-replay")
-    r.add_argument("--concept-count", type=int, default=None)
-    r.add_argument("--api", required=True, help="API 주소 — 부르는 bash 가 scripts/lib/env.sh 의 API_BASE 로 넘긴다")
-    r.add_argument("--ssm-prefix", required=True, help="JWT 비밀을 읽을 SSM 프리픽스(env.sh 의 SSM_PREFIX)")
-    r.add_argument("--start-delay", type=float, default=10.0, help="갤러리를 만든 뒤 시작까지(초)")
-    r.add_argument("--copy-workers", type=int, default=96)
-    r.add_argument("--limit", type=int, default=None, help="갤러리당 앞에서 N장만 (스모크용)")
-    r.add_argument("--limit-minutes", type=int, default=10, help="출력하는 timeline 명령의 판정선")
-    r.set_defaults(fn=cmd_run)
-
-    args = p.parse_args()
-    args.fn(args)
+    p.add_argument("--timetable", required=True)
+    p.add_argument("--label", required=True, help="회차 ID (U-1 등)")
+    p.add_argument("--count", type=int, default=1)
+    p.add_argument("--stagger", type=float, default=0.0, help="갤러리 사이 시작 간격(초)")
+    p.add_argument("--speed", type=float, default=1.0, help="재생 배속 (2 = 회선 2배)")
+    p.add_argument("--user-id", type=int, required=True, help="갤러리를 갖게 될 dev 사용자")
+    p.add_argument("--role", default="USER")
+    p.add_argument("--provider-id", default="load-replay")
+    p.add_argument("--concept-count", type=int, default=None)
+    p.add_argument("--api", required=True, help="API 주소 — 부르는 bash 가 scripts/lib/env.sh 의 API_BASE 로 넘긴다")
+    p.add_argument("--ssm-prefix", required=True, help="JWT 비밀을 읽을 SSM 프리픽스(env.sh 의 SSM_PREFIX)")
+    p.add_argument("--start-delay", type=float, default=10.0, help="갤러리를 만든 뒤 시작까지(초)")
+    p.add_argument("--copy-workers", type=int, default=96)
+    p.add_argument("--limit", type=int, default=None, help="갤러리당 앞에서 N장만 (스모크용)")
+    cmd_run(p.parse_args())
 
 
 if __name__ == "__main__":
