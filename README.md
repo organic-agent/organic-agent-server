@@ -5,9 +5,12 @@
 
 ## 남은 것
 
-- OAuth 로그인(카카오·구글·네이버, test.easyselect.kr 테스트 웹용) · 사용자 · 작업공간 · 스튜디오 · 갤러리 · 멤버 초대 · 사진 업로드/목록/상세 · 별점 · 셀렉(담기·빼기)
+- OAuth 로그인(카카오·구글·네이버, test.easyselect.kr 테스트 웹용) · 사용자 · 작업공간 · 갤러리 · 멤버 초대 · 사진 업로드/목록/상세 · 별점 · 셀렉(담기·빼기)
+- **개인 갤러리가 대상이다.** 요금제·쿠폰 없이 만든다(`POST /api/v1/galleries/personal`). 스튜디오 코드는 남아 있지만 테스트 웹에서 쓰지 않는다
 - 폴더 · 추천 (분석 결과를 읽는 쪽)
-- 분석 요청 API 와 `AnalysisRunner` 인터페이스 — 실행 방식은 비어 있다
+- 분석 요청 API 와 `AnalysisRunner` 인터페이스 — 실제 실행 방식은 비어 있다
+- **임시 실행기**(`FakeAnalysisRunner`): dev 는 `APP_ANALYSIS_RUNNER=fake` 로 가짜 결과를 채워 폴더·담기·추천까지 눌러 볼 수 있다.
+  사진 내용을 보지 않으므로 품질 평가에 쓰지 않는다. 가짜 행은 `photo_analysis.pipeline_version = 'fake-v1'`
 
 ## 뺀 것
 
