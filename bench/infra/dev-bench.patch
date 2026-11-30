@@ -222,7 +222,7 @@ index b4c54bf..22dd736 100644
 -  policy = data.aws_iam_policy_document.admin_deploy.json
 -}
 diff --git a/environments/dev/main.tf b/environments/dev/main.tf
-index d9b4c83..0e38479 100644
+index d9b4c83..5735012 100644
 --- a/environments/dev/main.tf
 +++ b/environments/dev/main.tf
 @@ -114,8 +114,7 @@ module "storage" {
@@ -235,6 +235,15 @@ index d9b4c83..0e38479 100644
  }
  
  # 사진 미리보기 CDN(서버 #336 ADR-0001) — 고정 주소 + 서명 쿠키. dev 를 먼저 켜서 실제 웹·휴대폰·카카오톡으로 확인한 뒤 운영에 같은 모듈.
+@@ -215,7 +214,7 @@ module "app_asg" {
+   source = "../../modules/app-asg"
+ 
+   name_prefix           = local.name_prefix
+-  ami_id                = module.compute.ami_id
++  ami_id                = "ami-05c2e7597dbc9c4cd" # 실험 E(11-30): 서버 크기만 바꾸려고 이미지를 micro 때 것으로 고정
+   instance_type         = var.app_instance_type
+   key_name              = module.compute.key_name
+   instance_profile_name = module.compute.instance_profile_name
 @@ -227,7 +226,10 @@ module "app_asg" {
    deploy_role_name      = aws_iam_role.deploy.name
  
