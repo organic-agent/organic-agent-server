@@ -36,6 +36,8 @@ const PROFILES = {
   smoke: [["5s", "40s", 4]],
   stairs: [["30s", "2m", 50], ["30s", "2m", 100], ["30s", "2m", 200], ["30s", "2m", 300], ["30s", "2m", 400]],
   steady: [["30s", "5m", 200]],
+  // GC 정지 실험(D0) — 적은 사람으로 10분. 정지는 앱을 띄우고 부하가 7~20분 이어진 뒤에 나타났다.
+  soak: [["1m", "9m", 30]],
 };
 const STEPS = PROFILES[PROFILE];
 if (!STEPS) throw new Error(`알 수 없는 PROFILE: ${PROFILE}`);

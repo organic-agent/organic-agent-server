@@ -4,15 +4,16 @@
 # 바꾸는 것: dev 부하 발생기 EC2 켜고 끄기 · 회차 동안 ASG 의 ReplaceUnhealthy 중지(끝나면 재개) · dev 버킷 load-results/<label>/ ·
 #            seed 갤러리에 대한 API 쓰기(별점·담기·빼기)
 #
-#   scripts/load/run.sh dev --label D4-A-1 [--profile stairs|steady|smoke] [--intensity 2] [--p95-limit 500] [--error-limit 1]
+#   scripts/load/run.sh dev --label D4-A-1 [--profile stairs|soak|steady|smoke] [--intensity 2] [--p95-limit 500] [--error-limit 1]
+#   scripts/load/run.sh dev --label D0-A-1 --profile soak --jvm A  # 그 JVM 설정(app-jvm.sh)으로 앱을 새로 띄우고 잰다
 #   scripts/load/run.sh dev --label D4-A-1 --report-only          # 받아 둔 결과로 판정표만 다시
 #   scripts/load/run.sh local --label tool-check --profile smoke  # 노트북에서 띄운 서버로 도구 확인 (K6=… 로 바이너리 지정)
 #
 # 먼저 seed.sh 를 돌린다. 결과는 docs/experiments/load-runs/<label>/ (gitignore):
-#   conditions.txt · summary.json · k6.log · start.txt · vmstat.log · rds.json · report.txt
+#   conditions.txt · summary.json · k6.log · start.txt · vmstat.log · gc.log · mem.txt · rds.json · report.txt
 # 같은 라벨의 결과가 있으면 덮어쓰지 않는다.
 set -euo pipefail
-case "${1:-}" in -h|--help) sed -n 2,14p "$0"; exit 0 ;; esac
+case "${1:-}" in -h|--help) sed -n 2,15p "$0"; exit 0 ;; esac
 source "$(dirname "$0")/../lib/env.sh"
 cd "$(dirname "$0")/../.."
 env_take "${1:-}" && shift || true
@@ -20,7 +21,7 @@ env_require
 [ "$ENV_TARGET" != "prod" ] || { echo "운영에는 부하를 넣지 않는다." >&2; exit 1; }
 export AWS_PAGER=""
 
-LABEL=""; PROFILE="stairs"; INTENSITY="2"; P95_LIMIT="500"; ERROR_LIMIT="1"; REPORT_ONLY="false"
+LABEL=""; PROFILE="stairs"; INTENSITY="2"; P95_LIMIT="500"; ERROR_LIMIT="1"; REPORT_ONLY="false"; JVM=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --label) LABEL="$2"; shift ;;
@@ -29,11 +30,13 @@ while [ $# -gt 0 ]; do
     --p95-limit) P95_LIMIT="$2"; shift ;;
     --error-limit) ERROR_LIMIT="$2"; shift ;;
     --report-only) REPORT_ONLY="true" ;;
-    -h|--help) sed -n 2,14p "$0"; exit 0 ;;
+    --jvm) JVM="$2"; shift ;;
+    -h|--help) sed -n 2,15p "$0"; exit 0 ;;
     *) echo "알 수 없는 인자: $1" >&2; exit 1 ;;
   esac
   shift
 done
+[[ -z "$JVM" || "$JVM" =~ ^([A-D]|D-[GHSCM])$ ]] || { echo "--jvm 은 A|B|C|D|D-G|D-H|D-S|D-C|D-M" >&2; exit 1; }
 [[ "$LABEL" =~ ^[A-Za-z0-9-]+$ ]] || { echo "--label 은 영문·숫자·하이픈 (예: D4-A-1)" >&2; exit 1; }
 RUN_DIR="docs/experiments/load-runs/$LABEL"
 
@@ -96,7 +99,6 @@ if [ "$ENV_TARGET" = "local" ]; then
 fi
 
 # 2-D. dev
-scripts/load/snapshot.sh dev | tee "$RUN_DIR/conditions.txt"
 BUCKET=$(aws ssm get-parameter --region "$REGION" --name "$BUCKET_PARAM" --query Parameter.Value --output text)
 S3="s3://$BUCKET/load-results/$LABEL"
 aws s3 cp --only-show-errors --region "$REGION" "$WORK/targets.json" "$S3/inputs/targets.json"
@@ -129,7 +131,7 @@ LOADGEN_ID=$(aws ec2 describe-instances --region "$REGION" \
 ASG="$RESOURCE_PREFIX-app"
 aws autoscaling suspend-processes --region "$REGION" --auto-scaling-group-name "$ASG" --scaling-processes ReplaceUnhealthy
 echo "ASG $ASG: ReplaceUnhealthy 중지 (끝나면 재개)"
-CLEANUP+=("aws autoscaling resume-processes --region $REGION --auto-scaling-group-name $ASG --scaling-processes ReplaceUnhealthy && echo 'ReplaceUnhealthy 재개'")
+CLEANUP+=("scripts/load/asg-resume.sh $ENV_TARGET")
 
 # 발생기 — 직전 회차가 끄는 중이면 다 꺼진 뒤 켠다.
 [ "$(aws ec2 describe-instances --region "$REGION" --instance-ids "$LOADGEN_ID" --query 'Reservations[0].Instances[0].State.Name' --output text)" != stopping ] \
@@ -143,6 +145,10 @@ for i in $(seq 1 60); do
   [ "$i" -lt 60 ] || { echo "발생기가 SSM 에 붙지 않는다." >&2; exit 1; }
   sleep 5
 done
+
+# 회차마다 같은 상태에서 시작하도록 앱을 새로 띄운다(발생기를 켠 뒤라 띄우자마자 부하가 들어간다).
+[ -z "$JVM" ] || scripts/load/app-jvm.sh dev "$JVM"
+scripts/load/snapshot.sh dev | tee "$RUN_DIR/conditions.txt"
 
 # 앱 서버 CPU 를 10초마다 직접 받는다. EC2 기본 모니터링은 5분 간격이라 2분짜리 단계를 가를 수 없다.
 remote "$APP_ID" "setsid nohup sh -c 'while true; do echo \"\$(date +%s) \$(vmstat 10 2 | tail -1)\"; done' > /tmp/load-vmstat.log 2>&1 < /dev/null & echo \$! > /tmp/load-vmstat.pid" >/dev/null
@@ -159,7 +165,12 @@ rm -f targets.json" >/dev/null
 END=$(date +%s)
 echo "k6 끝 $(TZ=Asia/Seoul date '+%H:%M:%S')"
 for f in start.txt k6.log summary.json; do aws s3 cp --only-show-errors --region "$REGION" "$S3/$f" "$RUN_DIR/$f"; done
+# 부하가 끝난 직후의 java 메모리(RSS·스왑·스레드)와 컨테이너 메모리. JVM 을 새로 띄우지 않고 /proc 와 cgroup 을 읽는다.
+remote "$APP_ID" 'P=$(pgrep -x java | head -1); grep -E "VmRSS|VmSwap|^Threads" /proc/$P/status; C=$(docker inspect --format "{{.Id}}" wes-app); for f in memory.current memory.swap.current; do echo "$f: $(cat /sys/fs/cgroup/system.slice/docker-$C.scope/$f)"; done' > "$RUN_DIR/mem.txt" || true
 remote "$APP_ID" "cat /tmp/load-vmstat.log" > "$RUN_DIR/vmstat.log"
+# GC 로그는 200ms 넘는 정지와 Full GC 만 가져온다(SSM 출력은 24,000자까지). 회전된 파일까지 읽고 report.py 가 시각으로 거른다 —
+# 같은 컨테이너에서 JVM 을 하나 더 띄우면(java -version 등) 쓰던 로그가 gc.log.N 으로 밀린다.
+remote "$APP_ID" 'cat /opt/wes-prod/logs/gc.log* | grep -E "Pause|Real=" | awk "/Pause Full/ || (/Pause/ && (\$NF+0) >= 200) || /Real=([1-9]|0[.][2-9])/" || true' > "$RUN_DIR/gc.log"
 
 echo "RDS 지표가 CloudWatch 에 올라오기를 90초 기다린다."
 sleep 90

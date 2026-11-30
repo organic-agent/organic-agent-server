@@ -32,6 +32,12 @@ for id in $IDS; do
   credit=$(aws ec2 describe-instance-credit-specifications --region "$REGION" --instance-ids "$id" --query 'InstanceCreditSpecifications[0].CpuCredits' --output text)
   echo "  $id  $type  CPU 크레딧 $credit"
 done
+APP_ID=${IDS%%[[:space:]]*}
+CID=$(aws ssm send-command --region "$REGION" --instance-ids "$APP_ID" --document-name AWS-RunShellScript \
+  --parameters "$(python3 -c 'import json,sys; print(json.dumps({"commands":[sys.argv[1]]}))' "docker inspect wes-app --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -E '^(JAVA_TOOL_OPTIONS|MALLOC_ARENA_MAX)=' | sed 's/ -Xlog:[^ ]*//'; docker inspect wes-app --format '앱 시작 {{.State.StartedAt}}'")" \
+  --query Command.CommandId --output text)
+aws ssm wait command-executed --region "$REGION" --command-id "$CID" --instance-id "$APP_ID"
+aws ssm get-command-invocation --region "$REGION" --command-id "$CID" --instance-id "$APP_ID" --query StandardOutputContent --output text | sed '/^$/d; s/^/  /'
 echo
 echo "[DB]"
 aws rds describe-db-instances --region "$REGION" --db-instance-identifier "$DB_IDENTIFIER" \

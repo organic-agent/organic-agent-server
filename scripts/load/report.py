@@ -1,15 +1,23 @@
 """회차 판정표 — run.sh 가 받아 둔 폴더 하나를 읽는다. 표준 라이브러리만 쓴다.
 
-    python3 scripts/load/report.py docs/experiments/load-runs/D4-A-1 [--p95-limit 500] [--error-limit 1]
+    python3 scripts/load/report.py docs/experiments/load-runs/D4-A-1 [--p95-limit 500] [--error-limit 1] [--gc-limit 1000]
 
 판정: 낮은 단계부터 보아 사진 목록 p95 ≤ 한계이고 오류율 < 한계인 마지막 단계의 사용자 수.
 앱 CPU·스왑은 서버의 vmstat(10초), DB 는 CloudWatch(1분, 최댓값)를 각 단계의 유지 구간으로 자른다.
 스왑이 계속 오가면 CPU 보다 메모리가 먼저 막힌 것일 수 있다.
+GC 정지는 서버의 gc.log 에서 회차 구간에 시작한 것을 센다. 한계를 넘는 정지가 한 번이라도 있으면 미달이다.
 """
 
 import argparse
+import datetime
 import json
 import pathlib
+import re
+
+STAMP = r"^\[(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+[+-]\d{4})\].*?GC\((\d+)\) "
+GC_LINE = re.compile(STAMP + r"Pause (.*?)(?: \d+M->\d+M\(\d+M\))? ([\d.]+)ms\s*$")
+CPU_LINE = re.compile(STAMP + r"User=([\d.]+)s Sys=([\d.]+)s Real=([\d.]+)s")
+KST = datetime.timezone(datetime.timedelta(hours=9))
 
 
 def values(metrics, name):
@@ -56,6 +64,26 @@ def vmstat_samples(path):
     return samples
 
 
+def epoch(stamp):
+    return datetime.datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%S.%f%z").timestamp()
+
+
+def gc_pauses(path):
+    """gc.log 의 정지를 (시작 시각, ms, 종류와 원인, CPU 시간) 으로. 로그의 시각은 정지가 끝난 때다.
+    CPU 시간은 gc+cpu 줄의 (User+Sys 초, Real 초) 이고 없으면 None."""
+    if not path.exists():
+        return None
+    lines = path.read_text().split("\n")
+    cpu = [(int(m.group(2)), epoch(m.group(1)), float(m.group(3)) + float(m.group(4)), float(m.group(5)))
+           for m in map(CPU_LINE.match, lines) if m]
+    pauses = []
+    for m in filter(None, map(GC_LINE.match, lines)):
+        gc_id, ended, duration = int(m.group(2)), epoch(m.group(1)), float(m.group(4))
+        times = next(((used, real) for i, t, used, real in cpu if i == gc_id and abs(t - ended) < 2), None)
+        pauses.append((ended - duration / 1000, duration, m.group(3), times))
+    return pauses
+
+
 def within(samples, start, end):
     return [s[1:] for s in samples if start <= s[0] <= end]
 
@@ -65,6 +93,7 @@ def main():
     parser.add_argument("run_dir", type=pathlib.Path)
     parser.add_argument("--p95-limit", type=float, default=500.0)
     parser.add_argument("--error-limit", type=float, default=1.0)
+    parser.add_argument("--gc-limit", type=float, default=1000.0)
     args = parser.parse_args()
 
     summary = json.loads((args.run_dir / "summary.json").read_text())
@@ -75,12 +104,16 @@ def main():
     host = vmstat_samples(args.run_dir / "vmstat.log")
     rds_file = args.run_dir / "rds.json"
     rds = json.loads(rds_file.read_text()) if rds_file.exists() else {}
+    pauses = gc_pauses(args.run_dir / "gc.log")
+    if pauses is not None and started is not None:
+        run_end = started + windows[-1]["end"] + 15
+        pauses = [p for p in pauses if p[0] < run_end and p[0] + p[1] / 1000 > started]
 
     print(f"회차 {args.run_dir.name}  ·  profile {summary.get('profile')}  ·  강도 {summary.get('intensity')}×")
     print(f"한계: 사진 목록 p95 ≤ {args.p95_limit:.0f}ms, 오류율 < {args.error_limit}%")
     print()
 
-    rows = [("사용자", "요청", "전체 p95", "목록 p95", "오류율", "앱 CPU 평균", "최대", "스왑 KB/s", "DB CPU 최대", "DB 연결 최대")]
+    rows = [("사용자", "요청", "전체 p95", "목록 p95", "오류율", "앱 CPU 평균", "최대", "스왑 KB/s", "GC 최대 ms", "DB CPU 최대", "DB 연결 최대")]
     best, broken = None, False
     for w in windows:
         stage = w["stage"]
@@ -99,11 +132,15 @@ def main():
             db_cpu = [v for (v,) in within(rds.get("CPUUtilization", []), hold_start - 30, hold_end - 30)]
             db_conn = [v for (v,) in within(rds.get("DatabaseConnections", []), hold_start - 30, hold_end - 30)]
         list_p95 = listing.get("p(95)")
+        stage_gc = "—"
+        if pauses is not None and started is not None:
+            inside = [p[1] for p in pauses if started + w["start"] <= p[0] < started + w["end"]]
+            stage_gc = f"{max(inside):,.0f}" if inside else "<200"
         rows.append((
             stage, f"{count:,}", ms(overall.get("p(95)")), ms(list_p95),
             "—" if error is None else f"{error * 100:.2f}%",
             num(sum(app) / len(app)) + "%" if app else "—", num(max(app)) + "%" if app else "—",
-            num(sum(swap) / len(swap)) if swap else "—",
+            num(sum(swap) / len(swap)) if swap else "—", stage_gc,
             num(max(db_cpu)) + "%" if db_cpu else "—", num(max(db_conn)) if db_conn else "—",
         ))
         ok = count > 0 and list_p95 is not None and list_p95 <= args.p95_limit and error * 100 < args.error_limit
@@ -121,7 +158,27 @@ def main():
             actions.append((action, ms(v.get("p(50)")), ms(v.get("p(95)")), ms(v.get("p(99)")), ms(v.get("max"))))
     print(table(actions))
     print()
-    print(f"판정: 한계 안에서 버틴 마지막 단계 = {best + '명' if best else '없음(첫 단계부터 넘음)'}")
+    mem_file = args.run_dir / "mem.txt"
+    if mem_file.exists():
+        mem = dict(re.findall(r"^([\w.]+):\s+(\d+)", mem_file.read_text(), re.M))
+        if "VmRSS" in mem:
+            print(f"회차 끝 java: 메모리 {int(mem['VmRSS']) / 1024:,.0f}MB + 스왑 {int(mem.get('VmSwap', 0)) / 1024:,.0f}MB · 스레드 {mem.get('Threads', '—')}"
+                  + (f" · 컨테이너 {int(mem['memory.current']) / 2**20:,.0f}MB + 스왑 {int(mem['memory.swap.current']) / 2**20:,.0f}MB" if "memory.current" in mem else ""))
+    if pauses is None:
+        print("GC: 로그 없음")
+    else:
+        long = [p for p in pauses if p[1] > args.gc_limit]
+        worst = max((p[1] for p in pauses), default=0)
+        print(f"GC: {args.gc_limit:,.0f}ms 넘는 정지 {len(long)}회 · 가장 긴 정지 {worst:,.0f}ms → {'미달' if long else '통과'}")
+        for start, duration, kind, times in long[:10]:
+            when = datetime.datetime.fromtimestamp(start, KST).strftime("%H:%M:%S")
+            offset = f"+{start - started:.0f}초" if started is not None else ""
+            waited = f"  (CPU {times[0]:.2f}s / 실제 {times[1]:.2f}s)" if times else ""
+            print(f"      {when} {offset:>6}  {duration:>7,.0f}ms  {kind}{waited}")
+    print()
+    print(f"판정(목록 p95·오류율): 한계 안에서 버틴 마지막 단계 = {best + '명' if best else '없음(첫 단계부터 넘음)'}")
+    if pauses is not None and any(p[1] > args.gc_limit for p in pauses):
+        print("      긴 GC 정지가 있었다. p95 는 짧게 몰린 지연을 가리니 p99·최대를 함께 본다.")
     if best == windows[-1]["stage"]:
         print("      마지막 단계까지 버텼다. 천장을 보려면 더 높은 단계가 필요하다.")
 
