@@ -4,13 +4,13 @@
 # 바꾸는 것: dev 부하 발생기 EC2 켜고 끄기 · 회차 동안 ASG 의 ReplaceUnhealthy 중지(끝나면 재개) · dev 버킷 load-results/<label>/ ·
 #            seed 갤러리에 대한 API 쓰기(별점·담기·빼기)
 #
-#   scripts/load/run.sh dev --label D4-A-1 [--profile stairs|soak|steady|smoke] [--intensity 2] [--p95-limit 500] [--error-limit 1]
+#   scripts/load/run.sh dev --label D4-A-1 [--profile stairs|capacity|soak|steady|smoke] [--intensity 2] [--p95-limit 500] [--error-limit 1]
 #   scripts/load/run.sh dev --label D0-A-1 --profile soak --jvm A  # 그 JVM 설정(app-jvm.sh)으로 앱을 새로 띄우고 잰다
 #   scripts/load/run.sh dev --label D4-A-1 --report-only          # 받아 둔 결과로 판정표만 다시
 #   scripts/load/run.sh local --label tool-check --profile smoke  # 노트북에서 띄운 서버로 도구 확인 (K6=… 로 바이너리 지정)
 #
 # 먼저 seed.sh 를 돌린다. 결과는 docs/experiments/load-runs/<label>/ (gitignore):
-#   conditions.txt · summary.json · k6.log · start.txt · vmstat.log · gc.log · mem.txt · rds.json · report.txt
+#   conditions.txt · summary.json · k6.log · start.txt · vmstat.log · procmem.log · gc.log · mem.txt · rds.json · report.txt
 # 같은 라벨의 결과가 있으면 덮어쓰지 않는다.
 set -euo pipefail
 case "${1:-}" in -h|--help) sed -n 2,15p "$0"; exit 0 ;; esac
@@ -153,6 +153,16 @@ scripts/load/snapshot.sh dev | tee "$RUN_DIR/conditions.txt"
 # 앱 서버 CPU 를 10초마다 직접 받는다. EC2 기본 모니터링은 5분 간격이라 2분짜리 단계를 가를 수 없다.
 remote "$APP_ID" "setsid nohup sh -c 'while true; do echo \"\$(date +%s) \$(vmstat 10 2 | tail -1)\"; done' > /tmp/load-vmstat.log 2>&1 < /dev/null & echo \$! > /tmp/load-vmstat.pid" >/dev/null
 CLEANUP+=("remote $APP_ID 'kill -- -\$(cat /tmp/load-vmstat.pid) 2>/dev/null; true' >/dev/null")
+# 서버 전체 메모리를 30초마다: 시각 · 사용 MB · 바로 쓸 수 있는 MB · 스왑 사용 MB · RSS 상위 5개 프로세스(이름=MB).
+# /proc 만 읽고 JVM 은 건드리지 않는다. 따옴표가 겹치지 않게 base64 로 넘긴다.
+PROCMEM=$(printf '%s\n' 'while true; do' \
+  '  m=$(free -m | awk '"'"'/^Mem/{printf "%s %s ", $3, $7} /^Swap/{printf "%s ", $3}'"'"')' \
+  '  p=$(ps -eo rss=,comm= --sort=-rss | head -5 | awk '"'"'{printf "%s=%d ", $2, $1/1024}'"'"')' \
+  '  echo "$(date +%s) $m$p"' \
+  '  sleep 30' \
+  'done' | base64 | tr -d '\n')
+remote "$APP_ID" "echo $PROCMEM | base64 -d > /tmp/load-procmem.sh && setsid nohup sh /tmp/load-procmem.sh > /tmp/load-procmem.log 2>&1 < /dev/null & echo \$! > /tmp/load-procmem.pid" >/dev/null
+CLEANUP+=("remote $APP_ID 'kill -- -\$(cat /tmp/load-procmem.pid) 2>/dev/null; true' >/dev/null")
 
 echo "k6 시작 $(TZ=Asia/Seoul date '+%H:%M:%S')"
 remote "$LOADGEN_ID" "set -e; ulimit -n 65535; rm -rf /opt/load && mkdir -p /opt/load && cd /opt/load
@@ -168,6 +178,7 @@ for f in start.txt k6.log summary.json; do aws s3 cp --only-show-errors --region
 # 부하가 끝난 직후의 java 메모리(RSS·스왑·스레드)와 컨테이너 메모리. JVM 을 새로 띄우지 않고 /proc 와 cgroup 을 읽는다.
 remote "$APP_ID" 'P=$(pgrep -x java | head -1); grep -E "VmRSS|VmSwap|^Threads" /proc/$P/status; C=$(docker inspect --format "{{.Id}}" wes-app); for f in memory.current memory.swap.current; do echo "$f: $(cat /sys/fs/cgroup/system.slice/docker-$C.scope/$f)"; done' > "$RUN_DIR/mem.txt" || true
 remote "$APP_ID" "cat /tmp/load-vmstat.log" > "$RUN_DIR/vmstat.log"
+remote "$APP_ID" "cat /tmp/load-procmem.log" > "$RUN_DIR/procmem.log" || true
 # GC 로그는 200ms 넘는 정지와 Full GC 만 가져온다(SSM 출력은 24,000자까지). 회전된 파일까지 읽고 report.py 가 시각으로 거른다 —
 # 같은 컨테이너에서 JVM 을 하나 더 띄우면(java -version 등) 쓰던 로그가 gc.log.N 으로 밀린다.
 remote "$APP_ID" 'cat /opt/wes-prod/logs/gc.log* | grep -E "Pause|Real=" | awk "/Pause Full/ || (/Pause/ && (\$NF+0) >= 200) || /Real=([1-9]|0[.][2-9])/" || true' > "$RUN_DIR/gc.log"

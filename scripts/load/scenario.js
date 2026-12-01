@@ -38,6 +38,8 @@ const PROFILES = {
   steady: [["30s", "5m", 200]],
   // GC 정지 실험(D0) — 적은 사람으로 10분. 정지는 앱을 띄우고 부하가 7~20분 이어진 뒤에 나타났다.
   soak: [["1m", "9m", 30]],
+  // 서버 한계(CAP) — 10명부터 올려 한계가 오는 단계를 찾는다. 회차 하나에 약 25분.
+  capacity: [10, 20, 30, 50, 75, 100, 150, 200, 300, 400].map((n) => ["30s", "2m", n]),
 };
 const STEPS = PROFILES[PROFILE];
 if (!STEPS) throw new Error(`알 수 없는 PROFILE: ${PROFILE}`);
@@ -64,6 +66,13 @@ function stageNow() {
   return "down";
 }
 
+// 단계 안에서 올리는 중(ramp)인지 유지 중(hold)인지. 판정은 유지 구간만 본다.
+function phaseNow() {
+  const elapsed = exec.instance.currentTestRunDuration / 1000;
+  for (const w of WINDOWS) if (elapsed < w.end) return elapsed < w.hold ? "ramp" : "hold";
+  return "down";
+}
+
 const stages = [];
 for (const [ramp, hold, target] of STEPS) stages.push({ duration: ramp, target }, { duration: hold, target });
 stages.push({ duration: "10s", target: 0 });
@@ -74,6 +83,11 @@ for (const w of WINDOWS) {
   thresholds[`http_req_duration{stage:${w.stage}}`] = ["p(95)<100000"];
   thresholds[`http_req_duration{stage:${w.stage},action:list}`] = ["p(95)<100000"];
   thresholds[`http_req_failed{stage:${w.stage}}`] = ["rate<=1"];
+  // 유지 구간만 — report.py 가 있으면 이쪽으로 판정하고, 요청 수로 처리량을 센다.
+  thresholds[`http_req_duration{stage:${w.stage},phase:hold}`] = ["p(95)<100000"];
+  thresholds[`http_req_duration{stage:${w.stage},phase:hold,action:list}`] = ["p(95)<100000"];
+  thresholds[`http_req_failed{stage:${w.stage},phase:hold}`] = ["rate<=1"];
+  thresholds[`http_reqs{stage:${w.stage},phase:hold}`] = ["count>=0"];
 }
 for (const action of ACTIONS) thresholds[`http_req_duration{action:${action}}`] = ["p(95)<100000"];
 
@@ -102,7 +116,7 @@ function call(method, path, action, body, extra) {
   const params = Object.assign(
     {
       headers: { Authorization: `Bearer ${me().token}`, "Content-Type": "application/json" },
-      tags: { action, stage: stageNow(), name: action },
+      tags: { action, stage: stageNow(), phase: phaseNow(), name: action },
       timeout: "30s",
     },
     extra || {},
@@ -181,7 +195,10 @@ export default function () {
 
 export function handleSummary(data) {
   return {
-    [__ENV.SUMMARY || "summary.json"]: JSON.stringify(Object.assign({ windows: WINDOWS, profile: PROFILE, intensity: INTENSITY }, data)),
+    [__ENV.SUMMARY || "summary.json"]: JSON.stringify(Object.assign(
+      { windows: WINDOWS, profile: PROFILE, intensity: INTENSITY, ratePerUser: Object.values(RATES).reduce((a, b) => a + b, 0) },
+      data,
+    )),
     stdout: textSummary(data, { indent: " ", enableColors: false }),
   };
 }
