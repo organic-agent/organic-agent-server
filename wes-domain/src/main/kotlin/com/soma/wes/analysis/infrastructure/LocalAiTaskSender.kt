@@ -60,6 +60,7 @@ class LocalAiTaskSender(
                 is AiTaskDto.Embed -> { add("--photo-ids"); add(task.photoIds.joinToString(",")) }
                 is AiTaskDto.Score -> { add("--photo-ids"); add(task.photoIds.joinToString(",")) }
                 is AiTaskDto.Categorize -> {
+                    check(task.requireScore != false) { "로컬 categorize 대역은 점수 없는 분류(categorize-waits-for-score=false)를 지원하지 않는다" }
                     add("--job-id"); add(task.jobId.toString())
                     task.conceptCount?.let { add("--concept-count"); add(it.toString()) }
                 }

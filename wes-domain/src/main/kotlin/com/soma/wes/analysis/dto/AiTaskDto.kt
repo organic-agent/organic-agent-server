@@ -31,13 +31,16 @@ sealed interface AiTaskDto {
     /**
      * categorize — 갤러리 전체의 백분위·연사·구간 → 1층(컨셉)·2층 + Bedrock 이름·배정(`concept_assignments(job_id)`).
      * [conceptCount]는 사용자가 기억하는 컨셉 수(선택)다. 없으면 키 자체를 싣지 않아 페이로드가 `{galleryId, jobId}` 그대로이고,
-     * categorize 가 개수를 정한다.
+     * categorize 가 개수를 정한다. [requireScore]가 false 면 점수(CLIP)가 아직 없는 사진도 읽어 폴더를 만든다
+     * ([com.soma.wes.analysis.config.AnalysisProperties.categorizeWaitsForScore]). null 이면 키를 싣지 않는다 — categorize 기본값은 점수가 있는 사진만이다.
      */
     data class Categorize(
         override val galleryId: Long,
         val jobId: Long,
         @get:JsonInclude(JsonInclude.Include.NON_NULL)
         val conceptCount: Int? = null,
+        @get:JsonInclude(JsonInclude.Include.NON_NULL)
+        val requireScore: Boolean? = null,
     ) : AiTaskDto
 
     /**

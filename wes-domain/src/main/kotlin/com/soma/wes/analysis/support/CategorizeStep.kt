@@ -64,7 +64,7 @@ class CategorizeStep(
             fail(job, AnalysisFailureCode.NOTHING_TO_ANALYZE, "분석할 사진이 없습니다(실패 ${progress.failed}장)", now)
             return
         }
-        if (!progress.isReadyToCategorize) {
+        if (!progress.isReadyToCategorize(properties.categorizeWaitsForScore)) {
             watchProgress(job, progress, now)
             return
         }
@@ -101,12 +101,13 @@ class CategorizeStep(
             return
         }
         val detachable = maxOf(MIN_DETACHABLE_PHOTOS, ceil(progress.expected * properties.stallDetachRatio).toLong())
-        if (progress.unscored > detachable) {
+        val lagging = progress.lagging(properties.categorizeWaitsForScore)
+        if (lagging > detachable) {
             log.warn(
                 "event=job.stalled job={} gallery={} stalledPhotos={} expected={} action=fail",
-                job.requiredId, job.galleryId, progress.unscored, progress.expected,
+                job.requiredId, job.galleryId, lagging, progress.expected,
             )
-            fail(job, AnalysisFailureCode.SCORE_STAGE_DOWN, "임베딩·점수가 진행되지 않습니다(${progress.unscored}/${progress.expected}장)", now)
+            fail(job, AnalysisFailureCode.SCORE_STAGE_DOWN, "임베딩·점수가 진행되지 않습니다($lagging/${progress.expected}장)", now)
             return
         }
 
@@ -136,7 +137,14 @@ class CategorizeStep(
 
     private fun send(job: AnalysisJob, now: ZonedDateTime) {
         try {
-            aiTaskSender.send(AiTaskDto.Categorize(galleryId = job.galleryId, jobId = job.requiredId, conceptCount = job.conceptCount))
+            aiTaskSender.send(
+                AiTaskDto.Categorize(
+                    galleryId = job.galleryId,
+                    jobId = job.requiredId,
+                    conceptCount = job.conceptCount,
+                    requireScore = properties.categorizeRequireScore(),
+                ),
+            )
         } catch (e: AnalysisException) {
             log.warn("categorize 전송 실패 — 곧바로 다시 보낸다: job={} code={}", job.requiredId, e.errorCode.code)
             eventRecorder.record(job.requiredId, job.galleryId, AnalysisJobEventType.CATEGORIZE_SEND_FAILED, mapOf("code" to e.errorCode.code))

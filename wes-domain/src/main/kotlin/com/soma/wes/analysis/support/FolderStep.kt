@@ -208,7 +208,14 @@ class FolderStep(
         log.warn("analysis job={} gallery={} categorize redispatch attempts={}", job.requiredId, job.galleryId, job.attempts + 1)
         eventRecorder.record(job.requiredId, job.galleryId, AnalysisJobEventType.CATEGORIZE_RESENT, mapOf("attempts" to job.attempts + 1))
         try {
-            aiTaskSender.send(AiTaskDto.Categorize(galleryId = job.galleryId, jobId = job.requiredId, conceptCount = job.conceptCount))
+            aiTaskSender.send(
+                AiTaskDto.Categorize(
+                    galleryId = job.galleryId,
+                    jobId = job.requiredId,
+                    conceptCount = job.conceptCount,
+                    requireScore = properties.categorizeRequireScore(),
+                ),
+            )
         } catch (e: AnalysisException) {
             log.warn("categorize 재전송 실패 — 다음 회차에 다시 보낸다: job={} code={}", job.requiredId, e.errorCode.code)
             eventRecorder.record(job.requiredId, job.galleryId, AnalysisJobEventType.CATEGORIZE_SEND_FAILED, mapOf("code" to e.errorCode.code))

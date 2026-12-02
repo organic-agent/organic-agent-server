@@ -36,13 +36,21 @@ data class GalleryAnalysisProgress(
     val hasNothingToAnalyze: Boolean
         get() = livePending == 0L && pending == 0L && expected == 0L
 
-    /** 업로드가 잠잠해졌고 대상 전부에 점수가 있다 — categorize를 보낼 때다. */
-    val isReadyToCategorize: Boolean
-        get() = livePending == 0L && isFullyScored
+    val isFullyEmbedded: Boolean
+        get() = expected > 0 && embedded == expected
 
-    /** 대상 중 아직 점수가 없는 사진 — 임베딩도 못 받은 사진을 포함한다. 진행이 멈췄을 때 "뒤처진 사진"이다. */
-    val unscored: Long
-        get() = expected - scored
+    /**
+     * 업로드가 잠잠해졌고 categorize 가 읽을 것이 다 찼다 — categorize를 보낼 때다. [waitForScore]면 대상 전부에 점수(CLIP)가,
+     * 아니면 대상 전부에 DINOv3 벡터가 있어야 한다. 폴더(1층 · 2층 · 연사)는 CLIP 을 쓰지 않으므로 기다리지 않아도 된다(AI #175).
+     */
+    fun isReadyToCategorize(waitForScore: Boolean): Boolean =
+        livePending == 0L && if (waitForScore) isFullyScored else isFullyEmbedded
+
+    /**
+     * 진행이 멈췄을 때 "뒤처진 사진" — [waitForScore]면 아직 점수가 없는 사진(임베딩도 못 받은 사진 포함),
+     * 아니면 아직 벡터가 없는 사진이다.
+     */
+    fun lagging(waitForScore: Boolean): Long = expected - if (waitForScore) scored else embedded
 
     /**
      * 진행 감시가 견주는 값. 대상이 늘거나(새 사진) 임베딩·점수가 하나라도 붙으면 바뀐다 — 이 값이 오래 같으면

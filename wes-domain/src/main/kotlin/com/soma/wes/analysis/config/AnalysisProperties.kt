@@ -28,6 +28,11 @@ data class AnalysisProperties(
     /** categorize를 이 횟수까지 부른다. 넘으면 잡을 FAILED로 닫는다. */
     val categorizeMaxAttempts: Int = 3,
     /**
+     * categorize 를 점수(CLIP, GPU 1단계)가 다 찬 뒤에 보낼지. 끄면 DINOv3 벡터만 다 차면 보내고, categorize 는 점수 없는 사진도 읽는다 —
+     * 폴더가 GPU 를 기다리지 않는다. 추천 순위는 그대로 화질 점수가 다 찬 뒤 rank 모드가 채운다. 두 갈래 구성 실험(decisions PIPE)용 스위치다.
+     */
+    val categorizeWaitsForScore: Boolean = true,
+    /**
      * ANALYZING 잡의 진행(대상·임베딩·점수 장수)이 이 시간 동안 바뀌지 않으면 멈춘 것으로 본다. 임베더가 한 사진을 포기하기까지의
      * 시간([embedRedispatchAfter] × [embedMaxAttempts])보다 길어야 한다 — 짧으면 다시 배정돼 돌고 있는 배치를 멈춤으로 읽는다.
      */
@@ -62,6 +67,9 @@ data class AnalysisProperties(
     val qualityStage: QualityStage = QualityStage(),
     val failureQueue: FailureQueue = FailureQueue(),
 ) {
+
+    /** categorize 페이로드의 `requireScore` 값 — 점수를 기다리면 키를 싣지 않아 옛 계약 그대로다. */
+    fun categorizeRequireScore(): Boolean? = if (categorizeWaitsForScore) null else false
 
     /** 백오피스에서 그 갤러리를 여는 주소. [backofficeBaseUrl]이 비어 있으면 null 이다. */
     fun backofficeGalleryUrl(galleryId: Long): String? =
