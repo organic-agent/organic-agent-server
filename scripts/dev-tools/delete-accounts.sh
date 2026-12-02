@@ -84,6 +84,8 @@ SELECT 'users' AS 대상, count(*)::text AS 값, string_agg(u.id::text || ' ' ||
   FROM users u WHERE u.id IN (SELECT id FROM target_users)
 UNION ALL SELECT 'workspaces', count(*)::text, string_agg(w.id::text || ' ' || w.type || ' ' || w.name, ' · ' ORDER BY w.id)
   FROM workspaces w WHERE w.id IN (SELECT id FROM target_workspaces)
+UNION ALL SELECT 'studios', count(*)::text, string_agg(s.name, ' · ')
+  FROM studios s WHERE s.workspace_id IN (SELECT id FROM target_workspaces)
 UNION ALL SELECT 'galleries', count(*)::text, string_agg(g.id::text || ' ' || g.title, ' · ' ORDER BY g.id)
   FROM galleries g WHERE g.id IN (SELECT id FROM target_galleries)
 UNION ALL SELECT 'photos', count(*)::text, NULL
