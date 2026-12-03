@@ -45,7 +45,7 @@ echo "원본 갤러리 $SOURCE ($ENV_TARGET/$DB_NAME):"
 psql_run -c "
 SELECT g.id, g.title, count(p.id) AS photos,
        count(*) FILTER (WHERE a.embedding IS NOT NULL) AS embedded,
-       count(*) FILTER (WHERE a.clip_embedding IS NOT NULL) AS scored,
+       count(*) FILTER (WHERE a.pipeline_version IS NOT NULL) AS scored,
        count(*) FILTER (WHERE a.technical_pct IS NOT NULL) AS categorized
 FROM galleries g LEFT JOIN photos p ON p.gallery_id = g.id AND p.deleted_at IS NULL
 LEFT JOIN photo_analysis a ON a.photo_id = p.id

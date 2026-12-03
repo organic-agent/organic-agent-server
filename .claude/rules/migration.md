@@ -37,7 +37,7 @@ paths:
   컬럼을 바꾸면 AI repo(`score/store.py`·`categorize/store.py`·`embedder/db.py`)도 함께 바꾼다.
   전용 DB 유저(`embedder`, `photoselect`)의 GRANT도 새 테이블마다 필요하다.
 - **사진 한 장의 분석 진행은 `photo_analysis` 행 하나가 말한다**(V15, 파이프라인 v2). `photos.status`는 PENDING·UPLOADED 둘뿐이고
-  "S3에 원본이 있나"만 답한다 — 임베딩·점수·백분위 여부는 `embedding`·`clip_embedding`·`technical_pct` 유무로, 결정적 실패는
+  "S3에 원본이 있나"만 답한다 — 임베딩·점수·백분위 여부는 `embedding`·`pipeline_version`·`technical_pct` 유무로, 결정적 실패는
   `photo_analysis.error`(임베더·score·이 서버가 공유하는 유일한 실패 표시)로 본다. 분석 행은 이 서버가 미리 만들지 않고 임베더가
   첫 배치에서 UPSERT로 만든다. 진행을 셀 때는 LEFT JOIN(`PhotoPipelineRepository.progressOf`).
 - `photos.dispatched_at`·`embed_attempts`는 이 서버가 임베더 배정에 쓴다(V15). 임베더는 일시 실패한 장의 `dispatched_at`만
@@ -60,10 +60,11 @@ paths:
 - 잡의 지나간 일(전송·재전송·폴백·떼어내기·물질화·닫힘)은 V31의 `analysis_job_events`에 한 줄씩 남는다 — 로그의 `job.*` 줄과 같은 지점에서
   `AnalysisJobEventRecorder`가 쓴다. 판단에 쓰지 않는 운영 기록이고 기록 실패는 파이프라인을 멈추지 않는다 — 호출자의 트랜잭션에 싣지 않고 커밋 뒤에 새 트랜잭션으로 쓴다. `type`에는 CHECK가 없다.
 - `photo_analysis`는 세 주체가 나눠 쓴다 — 임베더가 `embedding·embedding_model`, score 단계가
-  `subjects·sub_scores·clip_embedding·pipeline_version`(1단계)·`quality_scored_at`(2단계 화질 점수, V40)·`quality_claimed_at`(2단계 찜 표시, V41 —
-  계산 중 행 잠금을 쥐지 않으려는 것, 이 서버는 읽지 않음), categorize 단계가
+  `subjects·sub_scores·pipeline_version`(1단계)·`clip_claimed_at`(1단계 찜 표시, V54)·`quality_scored_at`(2단계 화질 점수, V40)·
+  `quality_claimed_at`(2단계 찜 표시, V41) — 찜 표시는 계산 중 행 잠금을 쥐지 않으려는 것이고 이 서버는 읽지 않는다. `clip_embedding`(CLIP 벡터)은
+  V54부터 쓰지 않는다(읽는 기능이 없다 — 옛 행의 값과 칸은 따로 지운다). categorize 단계가
   `embed_group_id·burst_id`(폴더용)와 `technical_pct·aesthetic_pct·burst_rank`(순위 — full 또는 rank 모드). `sub_scores`는 score·categorize가
-  키를 나눠 쓰므로 통째로 덮지 말고 병합(`||`)한다. 진행 표시는 단계마다 하나다: 1단계 `clip_embedding` → 폴더 `embed_group_id` →
+  키를 나눠 쓰므로 통째로 덮지 말고 병합(`||`)한다. 진행 표시는 단계마다 하나다: 1단계 `pipeline_version`(V54 전에는 `clip_embedding`) → 폴더 `embed_group_id` →
   2단계 `quality_scored_at` → 추천 `technical_pct`. 폴더는 `embed_group_id`까지만 기다리고, "추천 재료 완료"는 `PhotoAnalysis.isAnalyzed`
   (백분위까지 채워짐)로 판단한다(#274 2물결). DB 제약(V3 → V40): `ck_photo_analysis_scored`(pipeline_version ⇒ subjects·analyzed_at),
   `ck_photo_analysis_grouped`(그룹·연사 묶음은 함께), `ck_photo_analysis_ranked`(백분위 둘·순위는 함께, 있으면 그룹도). 배치가 쓰는 컬럼 묶음을

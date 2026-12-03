@@ -51,7 +51,8 @@ env_vars() {
     dev)
       ENV_NAME="dev"; SSM_PREFIX="/wes/dev"; RESOURCE_PREFIX="wes-dev"
       TUNNEL_PORT="15433"; TUNNEL_CMD="scripts/dev-tools/db-tunnel.sh dev"; INSTANCE_TAG="wes-dev-app"; DB_IDENTIFIER="wes-dev-db"
-      DB_NAME="wes_db"; DB_USER="wes_admin"
+      # 측정(PIPE, 2026-12-03): dev 서버가 측정용 데이터베이스(wes_pipe)를 쓸 때 LOAD_DEV_DB=wes_pipe 로 도구도 같은 곳을 읽는다
+      DB_NAME="${LOAD_DEV_DB:-wes_db}"; DB_USER="wes_admin"
       API_BASE="https://dev.api.easyselect.kr"; DEPLOY_WORKFLOW="[DEV] Build and Deploy" ;;
     prod)
       ENV_NAME="prod"; SSM_PREFIX="/wes/prod"; RESOURCE_PREFIX="wes"

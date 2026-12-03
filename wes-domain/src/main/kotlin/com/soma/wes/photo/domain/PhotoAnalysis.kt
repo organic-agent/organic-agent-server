@@ -19,14 +19,15 @@ import org.hibernate.type.SqlTypes
  * 임베딩·피사체·점수·연사·임베딩 그룹은 모델이 바뀔 때마다 갤러리 단위로 통째 다시 적는다. 목록 조회가
  * 768차원 벡터를 읽지 않게 하는 효과도 같다(`PhotoRating`과 같은 이유).
  *
- * 이 행 하나가 사진의 분석 진행을 말한다 — [embedding](임베더) → [clipEmbedding](score 1단계) → [embedGroupId](categorize, 폴더용)
+ * 이 행 하나가 사진의 분석 진행을 말한다 — [embedding](임베더) → [pipelineVersion](score 1단계) → [embedGroupId](categorize, 폴더용)
  * → [qualityScoredAt](score 2단계, 화질 점수) → [technicalPct](categorize, 백분위·순위 = 추천용), 실패는 [error].
  * 폴더는 [embedGroupId]까지만 기다린다(#274 2물결). 사진 쪽 상태([Photo.status])는 "S3에 있나"만 답한다.
  *
  * 행은 임베더가 첫 배치에서 `INSERT … ON CONFLICT`로 만든다 — 이 서버는 미리 빈 행을 만들지 않고, 진행을 셀 때는
  * LEFT JOIN으로 없는 행을 "아직"으로 읽는다. 행을 지우는 것(재분석 리셋)은 이 서버의 일이고, 컬럼 값은 Lambda·GPU 워커
  * 소유라 읽기 전용 `val`이다. [embeddedBy]는 Mock 갤러리 복제와 테스트가 쓰는 우회로다. `face_boxes`(jsonb)와
- * `quality_claimed_at`(score 2단계의 찜 표시, V41)은 이 서버가 읽지 않아 매핑하지 않았다.
+ * score의 찜 표시 `clip_claimed_at`(1단계, V54)·`quality_claimed_at`(2단계, V41)은 이 서버가 읽지 않아 매핑하지 않았다.
+ * `clip_embedding`(CLIP 벡터)도 매핑하지 않는다 — 읽는 기능이 없고 V54부터 score가 새로 쓰지 않는다. 칸은 옛 행의 값과 함께 남아 있다가 따로 지운다.
  */
 @Entity
 @Table(name = "photo_analysis")
@@ -48,15 +49,6 @@ class PhotoAnalysis(
     @Column(name = "embedding_model", nullable = true, length = 60)
     var embeddingModel: String? = null
         protected set
-
-    /**
-     * CLIP ViT-L/14 벡터. categorize 단계의 naming이 그룹 최근접 배정·컨셉 검증에 쓴다 — 사진 재분석 없이
-     * naming만 다시 돌리기 위해 저장한다. 이 서버는 매핑만 하고 읽지 않는다.
-     */
-    @JdbcTypeCode(SqlTypes.VECTOR)
-    @Array(length = EMBEDDING_DIMENSION)
-    @Column(name = "clip_embedding", nullable = true)
-    val clipEmbedding: FloatArray? = null
 
     /**
      * 임베딩 그룹 번호 — DINOv3·CLIP 벡터를 이어 붙인 공간에서 AI가 묶은 사진 덩어리. 갤러리 안에서만 유일하고, -1은 미배정(임베딩 없음)이다.
@@ -88,7 +80,10 @@ class PhotoAnalysis(
 
     // [GLOSSARY-1 2026-09-27] modelVersion → pipelineVersion (용어집 D3: 모델 id가 아니라 파이프라인 버전).
     // [GLOSSARY-2 2026-09-27] 컬럼 model_version → pipeline_version (V23)
-    /** 분석 컬럼을 만든 파이프라인 버전(예: `photoselect-v3-a-0.1`). score 단계가 쓴다 — null이면 임베딩만 있고 분석은 아직이다. */
+    /**
+     * 분석 컬럼을 만든 파이프라인 버전(예: `photoselect-v3-a-0.1`). score 1단계가 쓴다 — null이면 임베딩만 있고 분석은 아직이다.
+     * score 1단계의 끝 표시다(V54부터, 그 전에는 `clip_embedding`이 같은 일을 했다) — 진행 카운트·GPU 집기·대기 수가 이 칸의 NULL 여부로 센다.
+     */
     @Column(name = "pipeline_version", nullable = true, length = 40)
     val pipelineVersion: String? = null
 

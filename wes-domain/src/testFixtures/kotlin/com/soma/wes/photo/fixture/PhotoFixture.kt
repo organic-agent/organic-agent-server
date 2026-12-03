@@ -46,12 +46,12 @@ class PhotoFixture(
             PhotoAnalysis.embeddedBy(photoId = photoId, vector = vector, model = EMBEDDING_MODEL),
         )
 
-    /** score(GPU 워커·Lambda 폴백)가 CLIP 벡터·점수를 적재한 것을 흉내 낸다 — 벡터가 이미 있는 사진에만. */
+    /** score 1단계(GPU 워커·Lambda 폴백)가 피사체·점수를 적재한 것을 흉내 낸다 — 벡터가 이미 있는 사진에만. CLIP 벡터는 쓰지 않는다(V54). */
     fun 점수_적재(photoId: Long) {
         jdbcTemplate.update(
             """
             UPDATE photo_analysis
-            SET clip_embedding = embedding, subjects = 'couple', pipeline_version = 'score-test', analyzed_at = now(), updated_at = now()
+            SET subjects = 'couple', pipeline_version = 'score-test', analyzed_at = now(), updated_at = now()
             WHERE photo_id = ? AND embedding IS NOT NULL
             """.trimIndent(),
             photoId,
@@ -64,7 +64,7 @@ class PhotoFixture(
             """
             UPDATE photo_analysis
             SET technical_pct = 80.0, aesthetic_pct = 70.0, burst_id = 1, burst_rank = 0, embed_group_id = ?, updated_at = now()
-            WHERE photo_id = ? AND clip_embedding IS NOT NULL
+            WHERE photo_id = ? AND pipeline_version IS NOT NULL
             """.trimIndent(),
             embedGroupId,
             photoId,
@@ -80,17 +80,17 @@ class PhotoFixture(
             """
             UPDATE photo_analysis
             SET burst_id = 1, embed_group_id = ?, updated_at = now()
-            WHERE photo_id = ? AND clip_embedding IS NOT NULL
+            WHERE photo_id = ? AND pipeline_version IS NOT NULL
             """.trimIndent(),
             embedGroupId,
             photoId,
         )
     }
 
-    /** score 2단계(화질 점수)가 끝난 것을 흉내 낸다 — 1단계(CLIP)가 끝난 사진에만. */
+    /** score 2단계(화질 점수)가 끝난 것을 흉내 낸다 — 1단계가 끝난 사진에만. */
     fun 화질점수_적재(photoId: Long) {
         jdbcTemplate.update(
-            "UPDATE photo_analysis SET quality_scored_at = now(), updated_at = now() WHERE photo_id = ? AND clip_embedding IS NOT NULL",
+            "UPDATE photo_analysis SET quality_scored_at = now(), updated_at = now() WHERE photo_id = ? AND pipeline_version IS NOT NULL",
             photoId,
         )
     }
