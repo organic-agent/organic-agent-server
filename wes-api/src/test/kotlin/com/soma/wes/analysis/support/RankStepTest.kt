@@ -104,6 +104,37 @@ class RankStepTest @Autowired constructor(
         }
 
         @Test
+        fun `폴더에 든 사진이 아직 점수가 없으면 1단계 끝 표시가 비어 있어도 기다린다`() {
+            // given — 한 번에 계산하는 score 는 1단계 끝과 화질 끝을 함께 써서 "1단계만 끝난" 사진이 생기지 않는다
+            val (_, photos) = folderedJob(photoCount = 2)
+            photos.forEach { photoFixture.화질점수_적재(it) }
+            val unscored = photoFixture.임베딩된_사진(fixture.galleryId, 1).single()
+            photoFixture.점수_없이_그룹_적재(unscored)
+
+            // when
+            step().advance()
+
+            // then
+            assertThat(aiTaskSender.rankTasks).isEmpty()
+        }
+
+        @Test
+        fun `점수에 실패한 사진은 기다리지 않는다`() {
+            // given — 실패 표시된 사진은 점수가 영영 나오지 않는다
+            val (_, photos) = folderedJob(photoCount = 2)
+            photos.forEach { photoFixture.화질점수_적재(it) }
+            val failed = photoFixture.임베딩된_사진(fixture.galleryId, 1).single()
+            photoFixture.점수_없이_그룹_적재(failed)
+            photoFixture.분석_실패(failed)
+
+            // when
+            step().advance()
+
+            // then
+            assertThat(aiTaskSender.rankTasks).containsExactly(AiTaskDto.Rank(galleryId = fixture.galleryId))
+        }
+
+        @Test
         fun `순위까지 이미 찬 갤러리에는 보내지 않는다`() {
             // given
             val (_, photos) = folderedJob(photoCount = 1)

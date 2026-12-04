@@ -87,6 +87,18 @@ class PhotoFixture(
         )
     }
 
+    /**
+     * 점수 없이 폴더에 든 사진 — 폴더가 GPU 점수를 기다리지 않을 때(`categorize-waits-for-score=false`) score 가 아직 집지 않은 상태.
+     * 한 번에 계산하는 score(`SCORE_SPLIT=0`)는 1단계 끝 표시와 화질 끝을 함께 쓰므로 둘 다 비어 있다.
+     */
+    fun 점수_없이_그룹_적재(photoId: Long, embedGroupId: Int = 1) {
+        jdbcTemplate.update(
+            "UPDATE photo_analysis SET burst_id = 1, embed_group_id = ?, updated_at = now() WHERE photo_id = ? AND pipeline_version IS NULL",
+            embedGroupId,
+            photoId,
+        )
+    }
+
     /** score 2단계(화질 점수)가 끝난 것을 흉내 낸다 — 1단계가 끝난 사진에만. */
     fun 화질점수_적재(photoId: Long) {
         jdbcTemplate.update(

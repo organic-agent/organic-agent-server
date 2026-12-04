@@ -513,8 +513,13 @@ class PhotoPipelineRepository(
         .single()
 
     /**
-     * 순위(백분위·연사 대표)를 채울 수 있는 갤러리 — 그룹은 있는데 백분위가 빈 사진이 있고, 화질 점수 대기는 하나도 없는 갤러리를
-     * 오래 기다린 순으로. 대기가 남은 갤러리를 빼는 이유: 백분위는 갤러리 안의 상대 순위라 점수가 덜 찬 채로 매기면 빈 사진이 섞인다.
+     * 순위(백분위·연사 대표)를 채울 수 있는 갤러리 — 그룹은 있는데 백분위가 빈 사진이 있고, 그룹에 든 사진 중 화질 점수가 아직인 사진이
+     * 하나도 없는 갤러리를 오래 기다린 순으로. 대기가 남은 갤러리를 빼는 이유: 백분위는 갤러리 안의 상대 순위라 점수가 덜 찬 채로 매기면
+     * 빈 사진이 섞인다.
+     *
+     * 대기는 1단계 끝 표시(`pipeline_version`)를 보지 않는다. score 가 한 번에 계산하면(`SCORE_SPLIT=0`) 1단계 끝과 화질 끝을 함께 쓰므로
+     * "1단계는 끝났는데 화질은 아직"인 사진이 생기지 않는다 — 그 조건만 보면 폴더가 생기자마자 참이 되어 일부 사진으로 순위를 매긴다
+     * (2026-12-04 측정 MG-S0). 실패 표시(`error`)된 사진은 점수가 영영 안 나오므로 기다리지 않는다.
      */
     fun findGalleryIdsReadyToRank(): List<Long> = jdbcClient.sql(
         """
@@ -529,7 +534,7 @@ class PhotoPipelineRepository(
             FROM photos q
             JOIN photo_analysis b ON b.photo_id = q.id
             WHERE q.gallery_id = p.gallery_id AND q.status = 'UPLOADED' AND q.deleted_at IS NULL
-              AND b.pipeline_version IS NOT NULL AND b.quality_scored_at IS NULL AND b.error IS NULL
+              AND b.embed_group_id IS NOT NULL AND b.quality_scored_at IS NULL AND b.error IS NULL
         )
         ORDER BY min(p.id)
         """.trimIndent(),
