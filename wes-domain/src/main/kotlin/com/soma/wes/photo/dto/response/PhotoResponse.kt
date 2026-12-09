@@ -47,6 +47,15 @@ data class PhotoResponse(
 
     @field:Schema(description = "셀렉에서 제외한 참여자 id. 복원하면 null", example = "42")
     val excludedBy: Long? = null,
+
+    @field:Schema(
+        description = "사람이 보는 방향(EXIF 회전 반영)의 가로 픽셀. 임베딩 전이거나 모르면 null이다. 화면은 사진을 받기 전에 칸 비율을 잡는 데 쓴다.",
+        example = "4000",
+    )
+    val width: Int? = null,
+
+    @field:Schema(description = "사람이 보는 방향(EXIF 회전 반영)의 세로 픽셀. 임베딩 전이거나 모르면 null이다.", example = "6000")
+    val height: Int? = null,
 ) {
 
     companion object {
@@ -73,6 +82,8 @@ data class PhotoResponse(
             ratedAt = ratedAt,
             excludedAt = photo.excludedAt,
             excludedBy = photo.excludedBy,
+            width = photo.metadata?.width,
+            height = photo.metadata?.height,
         )
     }
 }

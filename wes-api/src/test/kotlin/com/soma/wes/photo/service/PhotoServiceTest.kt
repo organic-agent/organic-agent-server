@@ -494,6 +494,28 @@ class PhotoServiceTest @Autowired constructor(
         }
 
         @Test
+        fun `사진의 가로 · 세로가 함께 와서 화면이 사진을 받기 전에 칸 비율을 잡는다`() {
+            // 웹 격자는 비율을 모르면 칸을 가로(3:2)로 그렸다가 사진이 도착하면 줄을 다시 짠다(화면 밀림).
+            // 가로 · 세로는 임베딩 Lambda 가 파생본과 같은 UPDATE 로 채우고, 그 전에는 null 이다.
+            // given
+            val (sized, unsized) = photoFixture.업로드된_사진(fixture.galleryId, count = 2)
+            val photo = photoRepository.findById(sized).orElseThrow()
+            photo.applyMetadata(PhotoMetadata(width = 3024, height = 4032))
+            photoRepository.saveAndFlush(photo)
+
+            // when
+            val byId = list(fixture.photographer.id!!).contents.associateBy { it.photoId }
+
+            // then
+            assertSoftly { softly ->
+                softly.assertThat(byId.getValue(sized).width).isEqualTo(3024)
+                softly.assertThat(byId.getValue(sized).height).isEqualTo(4032)
+                softly.assertThat(byId.getValue(unsized).width).isNull()
+                softly.assertThat(byId.getValue(unsized).height).isNull()
+            }
+        }
+
+        @Test
         fun `상태로 걸러 받을 수 있다`() {
             // given
             photoFixture.업로드된_사진(fixture.galleryId, count = 2)
