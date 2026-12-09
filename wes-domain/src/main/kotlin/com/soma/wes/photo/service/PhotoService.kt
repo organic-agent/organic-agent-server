@@ -34,6 +34,8 @@ import java.time.ZonedDateTime
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Slice
+import org.springframework.data.domain.SliceImpl
 import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
@@ -63,6 +65,12 @@ class PhotoService(
     private val readTransaction = TransactionTemplate(transactionManager).apply { isReadOnly = true }
 
     companion object {
+        /**
+         * 사진 목록 한 쪽의 상한. 웹은 갤러리를 열 때 0쪽부터 끝까지 차례로 부른다 — 쪽이 작으면 요청(과 CORS 사전 확인) 왕복이
+         * 쪽 수만큼 쌓인다(7,189장 = 200장씩 36번). 다른 목록은 [PageRequests.MAX_SIZE](200)를 그대로 쓴다.
+         */
+        const val LIST_MAX_SIZE = 1000
+
         /** 받아줄 이미지 형식. */
         private val ALLOWED_CONTENT_TYPES = setOf(
             "image/jpeg",
@@ -302,7 +310,7 @@ class PhotoService(
         val photos = photoViewAssembler.toResponses(read.page.content, read.viewData)
             .map { if (read.studioViewer) it.copy(score = null, ratedBy = null, ratedAt = null, memo = null) else it }
         return PhotoPageResponse.of(
-            page = PageResponse.of(read.page, photos),
+            page = PageResponse.of(read.page, read.totalCount, photos),
             viewUrlTtlSeconds = properties.viewUrlTtl.seconds,
             viewUrlsExpire = photoViewAssembler.viewUrlsExpire(photos.map { it.viewUrl }),
         )
@@ -321,10 +329,20 @@ class PhotoService(
 
         val studioViewer = galleryAccessPolicy.isStudioManager(galleryId, userId)
         if (studioViewer && minScore != null) throw GalleryException(GalleryErrorCode.GALLERY_ACCESS_DENIED)
+        if (status == null && minScore == null) {
+            val found = visibleSlice(galleryId, pageable)
+            return PhotoListReadDto(
+                page = found,
+                totalCount = if (pageable.pageNumber == 0) photoRepository.countByGalleryIdAndExcludedAtIsNull(galleryId) else PageResponse.UNCOUNTED,
+                viewData = photoViewAssembler.viewDataOf(found.content),
+                studioViewer = studioViewer,
+            )
+        }
         val found = findPage(galleryId, status, minScore, pageable)
 
         return PhotoListReadDto(
             page = found,
+            totalCount = found.totalElements,
             viewData = photoViewAssembler.viewDataOf(found.content),
             studioViewer = studioViewer,
         )
@@ -354,8 +372,18 @@ class PhotoService(
         else -> photoRepository.findAllByGalleryIdAndExcludedAtIsNull(galleryId, pageable)
     }
 
+    /**
+     * 웹이 갤러리를 열 때 0쪽부터 끝까지 차례로 부르는 기본 목록(걸러 보기 없음). id 만 인덱스 순서로 한 쪽 고른 뒤 그 행만 읽는다 —
+     * 쪽마다 갤러리 전체를 읽고 정렬하던 것(OFFSET)과 쪽마다 개수 세기를 없앤다(12-08 dev: 한 번 열 때 DB 약 105MB).
+     */
+    private fun visibleSlice(galleryId: Long, pageable: PageRequest): Slice<Photo> {
+        val ids = photoRepository.findVisibleIdSlice(galleryId, pageable)
+        val byId = photoRepository.findAllById(ids.content).associateBy { it.id }
+        return SliceImpl(ids.content.mapNotNull { byId[it] }, pageable, ids.hasNext())
+    }
+
     private fun pageableOf(page: Int, size: Int): PageRequest =
-        PageRequests.of(page, size, Sort.by(Sort.Direction.ASC, "displayOrder", "id"))
+        PageRequests.of(page, size, Sort.by(Sort.Direction.ASC, "displayOrder", "id"), maxSize = LIST_MAX_SIZE)
 
     /**
      * 사진 한 장의 상세. 원본을 원래 크기로 보는 화면이 부른다.

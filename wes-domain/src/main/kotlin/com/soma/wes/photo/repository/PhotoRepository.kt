@@ -7,6 +7,7 @@ import java.time.ZonedDateTime
 import jakarta.persistence.LockModeType
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
+import org.springframework.data.domain.Slice
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
@@ -19,6 +20,16 @@ interface PhotoRepository : JpaRepository<Photo, Long> {
     fun findVisibleIdsByGalleryId(galleryId: Long): List<Long>
 
     fun findAllByGalleryIdAndExcludedAtIsNull(galleryId: Long, pageable: Pageable): Page<Photo>
+
+    /**
+     * 보이는 사진 id 만 화면 순서(정렬은 [pageable])로 한 쪽 — 개수는 세지 않는다(Slice: 한 장 더 읽어 다음 쪽만 안다).
+     * id 만 고르면 `idx_photos_visible_gallery (gallery_id, display_order, id)` 인덱스만 따라 걸어 뒤쪽 쪽에서도
+     * 갤러리 전체를 읽고 정렬하지 않는다(12-08 dev 실행 계획: 5쪽부터 쪽마다 갤러리 전체 310블록을 읽고 정렬).
+     */
+    @Query("select p.id from Photo p where p.galleryId = :galleryId and p.excludedAt is null")
+    fun findVisibleIdSlice(@Param("galleryId") galleryId: Long, pageable: Pageable): Slice<Long>
+
+    fun countByGalleryIdAndExcludedAtIsNull(galleryId: Long): Long
 
     fun findAllByGalleryIdAndStatusAndExcludedAtIsNull(galleryId: Long, status: PhotoStatus, pageable: Pageable): Page<Photo>
 

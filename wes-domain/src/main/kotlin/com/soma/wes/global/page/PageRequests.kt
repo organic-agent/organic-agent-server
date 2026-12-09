@@ -16,10 +16,11 @@ object PageRequests {
     private const val MIN_PAGE = 0
     private const val MIN_SIZE = 1
 
-    fun of(page: Int, size: Int, sort: Sort = Sort.unsorted()): PageRequest =
+    /** [maxSize]는 목록마다 다른 상한이 필요할 때만 준다(사진 목록 — [com.soma.wes.photo.service.PhotoService.LIST_MAX_SIZE]). */
+    fun of(page: Int, size: Int, sort: Sort = Sort.unsorted(), maxSize: Int = MAX_SIZE): PageRequest =
         PageRequest.of(
             page.coerceAtLeast(MIN_PAGE),
-            if (size < MIN_SIZE) FALLBACK_SIZE else size.coerceAtMost(MAX_SIZE),
+            if (size < MIN_SIZE) FALLBACK_SIZE else size.coerceAtMost(maxSize),
             sort,
         )
 }
