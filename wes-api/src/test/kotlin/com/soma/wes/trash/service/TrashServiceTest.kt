@@ -10,6 +10,7 @@ import com.soma.wes.gallery.exception.GalleryErrorCode
 import com.soma.wes.gallery.exception.GalleryException
 import com.soma.wes.gallery.fixture.GalleryFixture
 import com.soma.wes.gallery.fixture.OpenGallery
+import com.soma.wes.gallery.fixture.PersonalGalleryFixture
 import com.soma.wes.gallery.service.GalleryService
 import com.soma.wes.photo.dto.request.CompleteUploadRequest
 import com.soma.wes.photo.dto.request.DeletePhotosRequest
@@ -20,6 +21,7 @@ import com.soma.wes.photo.fixture.PhotoFixture
 import com.soma.wes.photo.repository.PhotoRepository
 import com.soma.wes.photo.service.PhotoService
 import com.soma.wes.retouch.fixture.RetouchFixture
+import com.soma.wes.studio.fixture.StudioFixture
 import com.soma.wes.support.IntegrationTest
 import com.soma.wes.support.TestSequence
 import com.soma.wes.trash.RecordingTrashPhotoStorage
@@ -41,6 +43,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
 import java.time.Instant
+import java.time.ZonedDateTime
 
 /**
  * 휴지통의 세 동작 — 목록·복원·즉시 물리 삭제 — 과 소프트 삭제의 가시성 규칙을 서비스 경계에서
@@ -62,6 +65,8 @@ class TrashServiceTest @Autowired constructor(
     private val collabSessionQueryService: CollabSessionQueryService,
     private val collabGuestQueryService: CollabGuestQueryService,
     private val galleryFixture: GalleryFixture,
+    private val personalGalleryFixture: PersonalGalleryFixture,
+    private val studioFixture: StudioFixture,
     private val photoFixture: PhotoFixture,
     private val retouchFixture: RetouchFixture,
     private val photoRepository: PhotoRepository,
@@ -461,6 +466,48 @@ class TrashServiceTest @Autowired constructor(
                 ),
             ).isOne()
         }
+        @Test
+        fun `개인 갤러리 파트너는 소유자가 휴지통에 넣은 갤러리를 보지도 되살리지도 지우지도 못한다`() {
+            // given — 휴지통으로 보내기는 소유자만 된다(GalleryAccessPolicy.requireManager). 꺼내고 지우기도 같아야 한다.
+            val personal = personalGalleryFixture.파트너와_개인_갤러리()
+            galleryService.moveToTrash(personal.galleryId, personal.ownerId)
+
+            // when & then
+            assertThat(trashService.listGalleries(personal.partnerId)).isEmpty()
+            assertThatThrownBy { trashService.restoreGallery(personal.galleryId, personal.partnerId) }
+                .isInstanceOf(TrashException::class.java)
+                .extracting("errorCode")
+                .isEqualTo(TrashErrorCode.GALLERY_NOT_IN_TRASH)
+            assertThatThrownBy { trashService.eraseGallery(personal.galleryId, personal.partnerId) }
+                .isInstanceOf(TrashException::class.java)
+                .extracting("errorCode")
+                .isEqualTo(TrashErrorCode.GALLERY_NOT_IN_TRASH)
+            assertThat(countTrashedGallery(personal.galleryId)).isOne()
+
+            // 소유자는 그대로 보고 꺼낸다
+            assertThat(trashService.listGalleries(personal.ownerId).map { it.galleryId }).containsExactly(personal.galleryId)
+            trashService.restoreGallery(personal.galleryId, personal.ownerId)
+            assertThat(countTrashedGallery(personal.galleryId)).isZero()
+        }
+
+        @Test
+        fun `정지된 스튜디오의 작가는 휴지통 갤러리를 보지도 되살리지도 지우지도 못한다`() {
+            // given — 정지된 스튜디오는 휴지통으로 보내기도 막힌다(GalleryAccessPolicy.isManager). 꺼내고 지우기도 같아야 한다.
+            galleryService.moveToTrash(fixture.galleryId, fixture.photographer.id!!)
+            studioFixture.정지(studioFixture.소유_스튜디오(fixture.photographer).id!!, ZonedDateTime.now(clock))
+
+            // when & then
+            assertThat(trashService.listGalleries(fixture.photographer.id!!)).isEmpty()
+            assertThatThrownBy { trashService.restoreGallery(fixture.galleryId, fixture.photographer.id!!) }
+                .isInstanceOf(TrashException::class.java)
+                .extracting("errorCode")
+                .isEqualTo(TrashErrorCode.GALLERY_NOT_IN_TRASH)
+            assertThatThrownBy { trashService.eraseGallery(fixture.galleryId, fixture.photographer.id!!) }
+                .isInstanceOf(TrashException::class.java)
+                .extracting("errorCode")
+                .isEqualTo(TrashErrorCode.GALLERY_NOT_IN_TRASH)
+            assertThat(countTrashedGallery(fixture.galleryId)).isOne()
+        }
     }
 
     // --- helpers ---
@@ -547,6 +594,14 @@ class TrashServiceTest @Autowired constructor(
 
     private fun listPhotos() =
         photoService.list(fixture.galleryId, fixture.photographer.id!!, status = null, minScore = null, page = 0, size = 10)
+
+    private fun countTrashedGallery(galleryId: Long): Long = checkNotNull(
+        jdbcTemplate.queryForObject(
+            "SELECT count(*) FROM galleries WHERE id = ? AND deleted_at IS NOT NULL",
+            Long::class.java,
+            galleryId,
+        ),
+    )
 
     private fun countPhotoRows(photoId: Long): Int =
         checkNotNull(jdbcTemplate.queryForObject("SELECT count(*) FROM photos WHERE id = ?", Int::class.java, photoId))

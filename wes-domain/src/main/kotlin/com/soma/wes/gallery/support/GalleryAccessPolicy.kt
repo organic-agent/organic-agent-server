@@ -343,15 +343,29 @@ class GalleryAccessPolicy(
         return gallery
     }
 
-    private fun isManager(gallery: Gallery, userId: Long): Boolean {
-        val workspace = findWorkspace(gallery.workspaceId) ?: return false
+    /**
+     * 내가 관리자인 작업공간들. 휴지통의 갤러리는 숨어 있어 갤러리 관문([requireManager])을 지날 수 없으므로,
+     * 휴지통 목록 · 복원 · 영구 삭제는 이 집합으로 인가한다 — 휴지통으로 보내는 것과 같은 규칙([isWorkspaceManager])이다.
+     */
+    @Transactional(readOnly = true)
+    fun managedWorkspaceIds(userId: Long): Set<Long> =
+        workspaceMemberRepository.findAllByUserId(userId)
+            .map { it.workspaceId }
+            .filter { isWorkspaceManager(it, userId) }
+            .toSet()
+
+    private fun isManager(gallery: Gallery, userId: Long): Boolean = isWorkspaceManager(gallery.workspaceId, userId)
+
+    /** 개인 작업공간은 소유자만, 스튜디오는 정지되지 않은 동안 멤버 모두. */
+    private fun isWorkspaceManager(workspaceId: Long, userId: Long): Boolean {
+        val workspace = findWorkspace(workspaceId) ?: return false
         if (workspace.type == WorkspaceType.STUDIO &&
-            !isStudioActive(gallery.workspaceId)
+            !isStudioActive(workspaceId)
         ) return false
         if (workspace.type == WorkspaceType.PERSONAL) return workspace.personalOwnerUserId == userId &&
-            workspaceMemberRepository.existsByWorkspaceIdAndUserIdAndRoleIn(gallery.workspaceId, userId, listOf(WorkspaceRole.OWNER))
+            workspaceMemberRepository.existsByWorkspaceIdAndUserIdAndRoleIn(workspaceId, userId, listOf(WorkspaceRole.OWNER))
         return workspaceMemberRepository.existsByWorkspaceIdAndUserIdAndRoleIn(
-                gallery.workspaceId,
+                workspaceId,
                 userId,
                 ACTIVE_WORKSPACE_ROLES,
             )

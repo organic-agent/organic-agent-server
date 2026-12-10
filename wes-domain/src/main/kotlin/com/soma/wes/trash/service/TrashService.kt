@@ -18,7 +18,6 @@ import com.soma.wes.trash.exception.TrashException
 import com.soma.wes.trash.repository.TrashRepository
 import com.soma.wes.trash.repository.projection.TrashedPhotoTarget
 import com.soma.wes.trash.support.TrashEraser
-import com.soma.wes.workspace.repository.WorkspaceMemberRepository
 import java.time.Clock
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -32,7 +31,8 @@ import org.springframework.transaction.annotation.Transactional
  *
  * 인가가 둘로 갈리는 이유: 사진 휴지통은 갤러리가 살아 있으므로 [GalleryAccessPolicy]를
  * 그대로 지나지만, 갤러리 휴지통은 대상이 숨어 있어 그 관문을 지날 수 없다. 대신 쿼리의
- * `workspace_id` 조건이 인가를 겸한다 — 내가 속한 작업공간의 휴지통 행이 아니면 없는 것과 같다.
+ * `workspace_id` 조건이 인가를 겸한다 — 내가 *관리하는* 작업공간([GalleryAccessPolicy.managedWorkspaceIds])의
+ * 휴지통 행이 아니면 없는 것과 같다. 휴지통으로 보낼 수 없는 사람(개인 갤러리 파트너, 정지된 스튜디오)은 꺼내거나 지울 수도 없다.
  *
  * 물리 삭제의 S3·DB 경계와 관리자 배치 경쟁 제어는 [TrashEraser]가 담당한다.
  */
@@ -40,7 +40,6 @@ import org.springframework.transaction.annotation.Transactional
 class TrashService(
     private val trashRepository: TrashRepository,
     private val trashEraser: TrashEraser,
-    private val workspaceMemberRepository: WorkspaceMemberRepository,
     private val galleryAccessPolicy: GalleryAccessPolicy,
     private val galleryPhotoQuota: GalleryPhotoQuota,
     private val photoStorage: PhotoStorage,
@@ -51,7 +50,7 @@ class TrashService(
 
     // --- 갤러리 휴지통 ---
 
-    /** 내가 속한 모든 작업공간의 휴지통 갤러리. */
+    /** 내가 관리하는 모든 작업공간의 휴지통 갤러리. */
     @Transactional(readOnly = true)
     fun listGalleries(userId: Long): List<TrashedGalleryResponse> {
         val workspaceIds = workspaceIdsOf(userId)
@@ -94,9 +93,8 @@ class TrashService(
         }
     }
 
-    /** 갤러리 휴지통 연산의 인가 재료. 스튜디오가 없다는 것도 "내 휴지통에 없다"로 답한다. */
-    private fun workspaceIdsOf(userId: Long): Set<Long> =
-        workspaceMemberRepository.findAllByUserId(userId).map { it.workspaceId }.toSet()
+    /** 갤러리 휴지통 연산의 인가 재료. 관리하는 작업공간이 없다는 것도 "내 휴지통에 없다"로 답한다. */
+    private fun workspaceIdsOf(userId: Long): Set<Long> = galleryAccessPolicy.managedWorkspaceIds(userId)
 
     private fun requireWorkspaceIds(userId: Long): Set<Long> =
         workspaceIdsOf(userId).ifEmpty { throw TrashException(TrashErrorCode.GALLERY_NOT_IN_TRASH) }
