@@ -15,7 +15,6 @@ import com.soma.wes.gallery.exception.GalleryException
 import com.soma.wes.gallery.fixture.GalleryFixture
 import com.soma.wes.gallery.fixture.PersonalGalleryFixture
 import com.soma.wes.gallery.fixture.OpenGallery
-import com.soma.wes.global.page.PageRequests
 import com.soma.wes.photo.domain.PhotoAnalysis
 import com.soma.wes.photo.domain.PhotoMetadata
 import com.soma.wes.photo.domain.PhotoStatus
@@ -494,6 +493,26 @@ class PhotoServiceTest @Autowired constructor(
         }
 
         @Test
+        fun `걸러 보기 없는 목록은 화면 순서로 쪽을 나누고 개수는 첫 쪽에서만 센다`() {
+            // 웹은 갤러리를 열 때 0쪽부터 hasNext 가 끝날 때까지 차례로 부른다. 뒤쪽 쪽은 id 만 인덱스 순서로 골라 읽고,
+            // 쪽마다 하던 개수 세기는 첫 쪽에서만 한다(뒤쪽은 -1).
+            // given — 화면 순서가 겹치는 두 묶음: (1,2,3) · (1,2) → 화면 순서 · id 순으로 a1 b1 a2 b2 a3
+            val a = photoFixture.업로드된_사진(fixture.galleryId, count = 3)
+            val b = photoFixture.업로드된_사진(fixture.galleryId, count = 2)
+
+            // when
+            val pages = (0..2).map { list(fixture.photographer.id!!, page = it, size = 2) }
+
+            // then
+            assertSoftly { softly ->
+                softly.assertThat(pages.map { page -> page.contents.map { it.photoId } })
+                    .containsExactly(listOf(a[0], b[0]), listOf(a[1], b[1]), listOf(a[2]))
+                softly.assertThat(pages.map { it.hasNext }).containsExactly(true, true, false)
+                softly.assertThat(pages.map { it.totalCount }).containsExactly(5L, -1L, -1L)
+            }
+        }
+
+        @Test
         fun `상태로 걸러 받을 수 있다`() {
             // given
             photoFixture.업로드된_사진(fixture.galleryId, count = 2)
@@ -512,10 +531,10 @@ class PhotoServiceTest @Autowired constructor(
             // 페이지 파라미터가 이상한 것은 화면의 버그이지 사용자가 고칠 수 있는 잘못이 아니다.
             // 거절하면 목록이 통째로 비지만, 깎으면 첫 페이지라도 보인다.
             // when
-            val result = list(fixture.photographer.id!!, size = 1001)
+            val result = list(fixture.photographer.id!!, size = PhotoService.LIST_MAX_SIZE + 1)
 
             // then
-            assertThat(result.size).isEqualTo(PageRequests.MAX_SIZE)
+            assertThat(result.size).isEqualTo(PhotoService.LIST_MAX_SIZE)
         }
 
         @Test
