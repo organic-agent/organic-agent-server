@@ -15,7 +15,7 @@ data class PageResponse<T>(
 
     val size: Int,
 
-    @field:Schema(description = "필터를 적용한 전체 개수. 현재 페이지의 개수가 아니다. 사진 목록은 0쪽에서만 세고 다음 쪽은 -1이다.")
+    @field:Schema(description = "필터를 적용한 전체 개수. 현재 페이지의 개수가 아니다. 걸러 보기 없는 사진 목록은 0쪽에서만 세고 다음 쪽은 -1이다. 상태 · 최소 점수로 걸러 보면 다음 쪽에도 전체 개수를 준다.")
     val totalCount: Long,
 
     val hasNext: Boolean,

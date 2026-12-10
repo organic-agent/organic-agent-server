@@ -379,7 +379,7 @@ class PhotoService(
     private fun visibleSlice(galleryId: Long, pageable: PageRequest): Slice<Photo> {
         val ids = photoRepository.findVisibleIdSlice(galleryId, pageable)
         val byId = photoRepository.findAllById(ids.content).associateBy { it.id }
-        return SliceImpl(ids.content.mapNotNull { byId[it] }, pageable, ids.hasNext())
+        return SliceImpl(ids.content.mapNotNull { byId[it]?.takeIf { p -> p.excludedAt == null } }, pageable, ids.hasNext())
     }
 
     private fun pageableOf(page: Int, size: Int): PageRequest =
