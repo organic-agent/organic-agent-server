@@ -5,6 +5,7 @@ import com.soma.wes.security.PublicPaths
 import com.soma.wes.security.exception.CustomAccessDeniedHandler
 import com.soma.wes.security.exception.CustomAuthenticationEntryPoint
 import com.soma.wes.security.filter.JwtAuthFilter
+import com.soma.wes.selection.support.SyncRevisionHeaders
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -72,6 +73,7 @@ class SecurityConfig(
             allowedOrigins = this@SecurityConfig.allowedOrigins
             addAllowedHeader("*")
             addAllowedMethod("*")
+            exposedHeaders = listOf(SyncRevisionHeaders.BEFORE, SyncRevisionHeaders.AFTER)
             allowCredentials = true
             maxAge = CORS_PREFLIGHT_MAX_AGE_SECONDS
         }

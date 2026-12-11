@@ -53,7 +53,9 @@ import com.soma.wes.retouch.support.RetouchResultLoader
 import com.soma.wes.retouch.support.RetouchViewAssembler
 import com.soma.wes.security.exception.CustomAccessDeniedHandler
 import com.soma.wes.security.exception.CustomAuthenticationEntryPoint
+import com.soma.wes.selection.repository.SelectionSyncRepository
 import com.soma.wes.selection.service.PhotoSelectionService
+import com.soma.wes.selection.support.OwnChangeRevision
 import com.soma.wes.trash.config.TrashProperties
 import com.soma.wes.trash.repository.ProductChildTrashRepository
 import com.soma.wes.trash.service.ProductChildTrashService
@@ -111,6 +113,9 @@ import org.springframework.context.annotation.Import
     PhotoService::class,
     PhotoPipelineRepository::class,
     PhotoSelectionService::class,
+    // PhotoSelectionService가 쓰기 응답에 변경 번호 전후를 싣는다 — 관리자 앱은 읽기만 하지만 생성자가 기댄다.
+    OwnChangeRevision::class,
+    SelectionSyncRepository::class,
     CollabSessionQueryService::class,
     FolderService::class,
     RetouchService::class,

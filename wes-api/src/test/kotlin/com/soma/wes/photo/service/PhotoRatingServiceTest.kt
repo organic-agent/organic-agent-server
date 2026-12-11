@@ -20,6 +20,11 @@ import com.soma.wes.workspace.domain.WorkspaceRole
 import org.springframework.jdbc.core.JdbcTemplate
 import com.soma.wes.support.IntegrationTest
 import com.soma.wes.user.fixture.UserFixture
+import com.soma.wes.selection.dto.SyncRevisionChangeDto
+import com.soma.wes.selection.repository.SelectionSyncRepository
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.assertj.core.api.SoftAssertions.assertSoftly
@@ -49,6 +54,7 @@ class PhotoRatingServiceTest @Autowired constructor(
     private val jdbc: JdbcTemplate,
     private val photoRatingHistoryRepository: PhotoRatingHistoryRepository,
     private val userService: UserService,
+    private val selectionSyncRepository: SelectionSyncRepository,
 ) {
 
     private lateinit var fixture: OpenGallery
@@ -538,4 +544,103 @@ class PhotoRatingServiceTest @Autowired constructor(
 
     private fun list(status: PhotoStatus? = null, minScore: Int? = null) =
         photoService.list(fixture.galleryId, fixture.member.id!!, status, minScore, page = 0, size = 20)
+
+    @Nested
+    @DisplayName("내 쓰기가 올린 변경 번호를 돌려줄 때")
+    inner class OwnChangeRevision {
+
+        private fun ratingRevision(galleryId: Long): Long = selectionSyncRepository.findByGalleryId(galleryId).ratingRevision
+
+        @Test
+        fun `새로 매기기와 바꾸기와 지우기는 DB 변경 번호의 직전과 직후를 돌려준다`() {
+            // given
+            val gallery = personalGalleryFixture.파트너와_개인_갤러리()
+            val photoId = photoFixture.업로드된_사진(gallery.galleryId, count = 1).single()
+            val start = ratingRevision(gallery.galleryId)
+
+            // when
+            val rated = photoRatingService.rateTracked(gallery.galleryId, photoId, gallery.ownerId, RatePhotoRequest(score = 3))
+            val afterRate = ratingRevision(gallery.galleryId)
+            val changed = photoRatingService.rateTracked(gallery.galleryId, photoId, gallery.ownerId, RatePhotoRequest(score = 5))
+            val afterChange = ratingRevision(gallery.galleryId)
+            val cleared = photoRatingService.clearTracked(gallery.galleryId, photoId, gallery.ownerId)
+
+            // then
+            assertSoftly { softly ->
+                softly.assertThat(afterRate).isEqualTo(start + 1)
+                softly.assertThat(rated.revision).isEqualTo(SyncRevisionChangeDto(before = start, after = afterRate))
+                softly.assertThat(rated.rating.score).isEqualTo(3)
+                softly.assertThat(changed.revision).isEqualTo(SyncRevisionChangeDto(before = afterRate, after = afterChange))
+                softly.assertThat(cleared).isEqualTo(SyncRevisionChangeDto(before = afterChange, after = ratingRevision(gallery.galleryId)))
+            }
+        }
+
+        @Test
+        fun `번호가 오르지 않는 쓰기는 전후를 주지 않는다`() {
+            // given
+            val gallery = personalGalleryFixture.파트너와_개인_갤러리()
+            val photoId = photoFixture.업로드된_사진(gallery.galleryId, count = 1).single()
+            photoRatingService.rate(gallery.galleryId, photoId, gallery.ownerId, RatePhotoRequest(score = 4))
+            val rated = ratingRevision(gallery.galleryId)
+
+            // when
+            val same = photoRatingService.rateTracked(gallery.galleryId, photoId, gallery.ownerId, RatePhotoRequest(score = 4))
+            val afterSame = ratingRevision(gallery.galleryId)
+            photoRatingService.clear(gallery.galleryId, photoId, gallery.ownerId)
+            val cleared = ratingRevision(gallery.galleryId)
+            val clearedAgain = photoRatingService.clearTracked(gallery.galleryId, photoId, gallery.ownerId)
+
+            // then
+            assertSoftly { softly ->
+                softly.assertThat(same.revision).isNull()
+                softly.assertThat(afterSame).isEqualTo(rated)
+                softly.assertThat(clearedAgain).isNull()
+                softly.assertThat(ratingRevision(gallery.galleryId)).isEqualTo(cleared)
+            }
+        }
+
+        @Test
+        fun `상대가 매긴 점수와 같은 점수로 덮어써도 매긴 사람이 바뀌어 번호 하나를 돌려준다`() {
+            // given
+            val gallery = personalGalleryFixture.파트너와_개인_갤러리()
+            val photoId = photoFixture.업로드된_사진(gallery.galleryId, count = 1).single()
+            photoRatingService.rate(gallery.galleryId, photoId, gallery.partnerId, RatePhotoRequest(score = 4))
+            val before = ratingRevision(gallery.galleryId)
+
+            // when
+            val overwritten = photoRatingService.rateTracked(gallery.galleryId, photoId, gallery.ownerId, RatePhotoRequest(score = 4))
+
+            // then
+            assertThat(overwritten.revision).isEqualTo(SyncRevisionChangeDto(before = before, after = before + 1))
+            assertThat(ratingRevision(gallery.galleryId)).isEqualTo(before + 1)
+        }
+
+        @Test
+        fun `부부가 동시에 매겨도 돌려준 전후 구간이 겹치지 않고 빈틈없이 이어진다`() {
+            // given
+            val gallery = personalGalleryFixture.파트너와_개인_갤러리()
+            val photoIds = photoFixture.업로드된_사진(gallery.galleryId, count = 4)
+            val start = ratingRevision(gallery.galleryId)
+
+            // when
+            val changes = Executors.newFixedThreadPool(4).use { executor ->
+                photoIds.mapIndexed { index, photoId ->
+                    val userId = if (index % 2 == 0) gallery.ownerId else gallery.partnerId
+                    executor.submit(Callable {
+                        listOf(2, 4).mapNotNull { score ->
+                            photoRatingService.rateTracked(gallery.galleryId, photoId, userId, RatePhotoRequest(score = score)).revision
+                        }
+                    })
+                }.flatMap { it.get(10, TimeUnit.SECONDS) }
+            }
+
+            // then
+            val ordered = changes.sortedBy { it.before }
+            assertSoftly { softly ->
+                softly.assertThat(ordered.map { it.after - it.before }).hasSize(8).containsOnly(1L)
+                softly.assertThat(ordered.map { it.before }).isEqualTo((start until start + 8).toList())
+                softly.assertThat(ratingRevision(gallery.galleryId)).isEqualTo(start + 8)
+            }
+        }
+    }
 }

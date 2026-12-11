@@ -27,6 +27,7 @@ import com.soma.wes.retouch.service.RetouchRequestService
 import com.soma.wes.retouch.support.RetouchResultLoader
 import com.soma.wes.selection.domain.PhotoSelection
 import com.soma.wes.selection.domain.PhotoSelectionItem
+import com.soma.wes.selection.dto.SelectionChangeDto
 import com.soma.wes.selection.dto.request.DeselectPhotosRequest
 import com.soma.wes.selection.dto.request.SelectPhotosRequest
 import com.soma.wes.selection.dto.response.PhotoSelectionResponse
@@ -35,6 +36,7 @@ import com.soma.wes.selection.exception.SelectionErrorCode
 import com.soma.wes.selection.exception.SelectionException
 import com.soma.wes.selection.repository.PhotoSelectionItemRepository
 import com.soma.wes.selection.repository.PhotoSelectionRepository
+import com.soma.wes.selection.support.OwnChangeRevision
 import com.soma.wes.workspace.domain.WorkspaceRole
 import com.soma.wes.workspace.repository.WorkspaceMemberRepository
 import java.time.Clock
@@ -64,6 +66,7 @@ class PhotoSelectionService(
     private val retouchRoundRepository: RetouchRoundRepository,
     private val retouchPhotoRepository: RetouchPhotoRepository,
     private val activityRecorder: ActivityRecorder,
+    private val ownChangeRevision: OwnChangeRevision,
 ) {
 
     /**
@@ -87,7 +90,15 @@ class PhotoSelectionService(
      * 어느 쪽으로 담아도 항목은 원본을 가리키므로 중복·정원 규칙은 원본 기준 하나다.
      */
     @Transactional
-    fun select(galleryId: Long, userId: Long, request: SelectPhotosRequest): PhotoSelectionResponse {
+    fun select(galleryId: Long, userId: Long, request: SelectPhotosRequest): PhotoSelectionResponse =
+        applySelect(galleryId, userId, request).selection
+
+    /** [select]와 같고, 이 쓰기가 올린 선택 변경 번호의 전후를 함께 돌려준다 — 웹이 자기 변경 때문에 스냅샷을 다시 읽지 않게. */
+    @Transactional
+    fun selectTracked(galleryId: Long, userId: Long, request: SelectPhotosRequest): SelectionChangeDto =
+        applySelect(galleryId, userId, request)
+
+    private fun applySelect(galleryId: Long, userId: Long, request: SelectPhotosRequest): SelectionChangeDto {
         galleryAccessPolicy.requireSelectionEditor(galleryId, userId)
 
         val gallery = galleryRepository.requireWithLockById(galleryId)
@@ -95,7 +106,8 @@ class PhotoSelectionService(
         if (gallery.photoOrganizationRequired && gallery.foldersSavedAt == null) {
             throw SelectionException(SelectionErrorCode.PHOTO_ORGANIZATION_REQUIRED)
         }
-        val selection = loadOrCreate(galleryId)
+        val existingSelection = photoSelectionRepository.findByGalleryId(galleryId)
+        val selection = existingSelection ?: photoSelectionRepository.save(PhotoSelection(galleryId = galleryId))
         selection.requireEditable()
 
         val retouchPhotoIdByPhotoId = retouchPhotoIdByPhotoId(request)
@@ -123,9 +135,15 @@ class PhotoSelectionService(
                 )
             },
         )
+        photoSelectionItemRepository.flush()
 
         activityRecorder.recordGallery(galleryId)
-        return responseOf(gallery, selection)
+        // 트리거가 세는 행: 새로 만든 앨범 한 행 + 담은 항목마다 한 행
+        val bumps = photos.size.toLong() + if (existingSelection == null) 1 else 0
+        return SelectionChangeDto(
+            selection = responseOf(gallery, selection),
+            revision = ownChangeRevision.selection(galleryId, bumps),
+        )
     }
 
     /**
@@ -149,7 +167,15 @@ class PhotoSelectionService(
      * 여러 번 나눠 담은 앨범을 한꺼번에 비우는 정상 요청도 이 안에 든다.
      */
     @Transactional
-    fun deselect(galleryId: Long, userId: Long, request: DeselectPhotosRequest): PhotoSelectionResponse {
+    fun deselect(galleryId: Long, userId: Long, request: DeselectPhotosRequest): PhotoSelectionResponse =
+        applyDeselect(galleryId, userId, request).selection
+
+    /** [deselect]와 같고, 뺀 행이 있으면 그 쓰기가 올린 선택 변경 번호의 전후를 함께 돌려준다. */
+    @Transactional
+    fun deselectTracked(galleryId: Long, userId: Long, request: DeselectPhotosRequest): SelectionChangeDto =
+        applyDeselect(galleryId, userId, request)
+
+    private fun applyDeselect(galleryId: Long, userId: Long, request: DeselectPhotosRequest): SelectionChangeDto {
         galleryAccessPolicy.requireSelectionEditor(galleryId, userId)
         if (request.photoIds.size > GalleryPlan.PRO.maxPhotoCount) {
             throw SelectionException(SelectionErrorCode.TOO_MANY_PHOTOS)
@@ -158,16 +184,19 @@ class PhotoSelectionService(
         val gallery = galleryRepository.requireWithLockById(galleryId)
         requireSelectionNotExported(gallery)
         val selection = photoSelectionRepository.findByGalleryId(galleryId)
-            ?: return responseOf(gallery, null)
+            ?: return SelectionChangeDto(selection = responseOf(gallery, null), revision = null)
         selection.requireEditable()
 
-        photoSelectionItemRepository.deleteAllBySelectionIdAndPhotoIdIn(
+        val deleted = photoSelectionItemRepository.deleteAllBySelectionIdAndPhotoIdIn(
             selection.requiredId,
             request.photoIds.toSet(),
         )
 
         activityRecorder.recordGallery(galleryId)
-        return responseOf(gallery, selection)
+        return SelectionChangeDto(
+            selection = responseOf(gallery, selection),
+            revision = ownChangeRevision.selection(galleryId, bumps = deleted.toLong()),
+        )
     }
 
     /**
