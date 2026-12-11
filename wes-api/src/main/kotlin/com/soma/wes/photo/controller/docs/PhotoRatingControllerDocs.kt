@@ -38,6 +38,10 @@ interface PhotoRatingControllerDocs {
             개인 갤러리 참여자는 이용 기간 안에 매길 수 있다.
 
             사진 목록·폴더 응답에는 score·ratedBy·ratedAt으로 함께 온다.
+
+            별점 변경 번호(ratingRevision)를 올린 쓰기면 응답 헤더 Sync-Revision-Before · Sync-Revision-After에
+            이 쓰기 직전 · 직후 번호를 싣는다. 화면이 아는 번호가 Before와 같으면 After로 옮겨, 자기 변경 때문에
+            별점 전체 목록을 다시 받지 않아도 된다. 같은 사람이 같은 점수를 다시 매겨 번호가 그대로면 헤더가 없다.
         """,
     )
     @ApiResponses(
@@ -56,7 +60,8 @@ interface PhotoRatingControllerDocs {
     @Operation(
         summary = "별점 지우기",
         description = "별점을 없앤다. 매긴 적 없는 사진에도 204다 — 만들려는 상태(점수 없음)가 이미 그것이라 "
-            + "다시 보내도 결과가 같다. 다만 사진 자체가 이 갤러리의 것이 아니면 404다.",
+            + "다시 보내도 결과가 같다. 다만 사진 자체가 이 갤러리의 것이 아니면 404다. "
+            + "지운 별점이 있으면 매기기처럼 Sync-Revision-Before · Sync-Revision-After 헤더를 싣는다.",
     )
     @ApiResponses(
         ApiResponse(responseCode = "204", description = "지우기 성공"),

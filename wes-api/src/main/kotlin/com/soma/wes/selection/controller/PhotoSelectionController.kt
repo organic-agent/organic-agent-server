@@ -10,6 +10,7 @@ import com.soma.wes.selection.dto.request.DeselectPhotosRequest
 import com.soma.wes.selection.dto.request.SelectPhotosRequest
 import com.soma.wes.selection.dto.response.PhotoSelectionResponse
 import com.soma.wes.selection.service.PhotoSelectionService
+import com.soma.wes.selection.support.SyncRevisionHeaders
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -45,9 +46,9 @@ class PhotoSelectionController(
         @PathVariable galleryId: Long,
         @Valid @RequestBody request: SelectPhotosRequest,
     ): ResponseEntity<PhotoSelectionResponse> {
-        val result = photoSelectionService.select(galleryId, loginUser.id, request)
+        val result = photoSelectionService.selectTracked(galleryId, loginUser.id, request)
 
-        return ResponseEntity.ok(result)
+        return ResponseEntity.ok().headers(SyncRevisionHeaders.of(result.revision)).body(result.selection)
     }
 
     @DeleteMapping("/photos")
@@ -56,9 +57,9 @@ class PhotoSelectionController(
         @PathVariable galleryId: Long,
         @Valid @RequestBody request: DeselectPhotosRequest,
     ): ResponseEntity<PhotoSelectionResponse> {
-        val result = photoSelectionService.deselect(galleryId, loginUser.id, request)
+        val result = photoSelectionService.deselectTracked(galleryId, loginUser.id, request)
 
-        return ResponseEntity.ok(result)
+        return ResponseEntity.ok().headers(SyncRevisionHeaders.of(result.revision)).body(result.selection)
     }
 
     @DeleteMapping("/photos/{photoId}")

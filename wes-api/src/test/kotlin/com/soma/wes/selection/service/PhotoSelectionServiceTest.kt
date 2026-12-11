@@ -14,12 +14,14 @@ import com.soma.wes.retouch.exception.RetouchErrorCode
 import com.soma.wes.retouch.exception.RetouchException
 import com.soma.wes.retouch.fixture.RetouchFixture
 import com.soma.wes.selection.domain.PhotoSelectionStatus
+import com.soma.wes.selection.dto.SyncRevisionChangeDto
 import com.soma.wes.selection.dto.request.DeselectPhotosRequest
 import com.soma.wes.selection.dto.request.SelectPhotosRequest
 import com.soma.wes.selection.exception.SelectionErrorCode
 import com.soma.wes.selection.exception.SelectionException
 import com.soma.wes.selection.repository.PhotoSelectionItemRepository
 import com.soma.wes.selection.repository.PhotoSelectionRepository
+import com.soma.wes.selection.repository.SelectionSyncRepository
 import com.soma.wes.support.IntegrationTest
 import com.soma.wes.retouch.domain.RetouchPoint
 import com.soma.wes.retouch.dto.request.SubmitRetouchRequestsRequest.RetouchRequestItem
@@ -53,6 +55,7 @@ class PhotoSelectionServiceTest @Autowired constructor(
     private val galleryRepository: GalleryRepository,
     private val retouchService: RetouchService,
     private val retouchRoundRepository: RetouchRoundRepository,
+    private val selectionSyncRepository: SelectionSyncRepository,
 ) {
 
     @Test
@@ -720,5 +723,70 @@ class PhotoSelectionServiceTest @Autowired constructor(
                 ),
             ),
         )
+    }
+
+    @Nested
+    @DisplayName("내 쓰기가 올린 변경 번호를 돌려줄 때")
+    inner class OwnChangeRevision {
+
+        private fun selectionRevision(galleryId: Long): Long =
+            selectionSyncRepository.findByGalleryId(galleryId).selectionRevision
+
+        @Test
+        fun `첫 담기는 앨범 행까지 세고 이어 담기와 빼기는 바뀐 항목 수만큼 센다`() {
+            // given
+            val personal = personalGalleryFixture.파트너와_개인_갤러리(target = 5)
+            val photoIds = photoFixture.업로드된_사진(personal.galleryId, count = 3)
+            val start = selectionRevision(personal.galleryId)
+
+            // when
+            val first = photoSelectionService.selectTracked(
+                personal.galleryId, personal.ownerId, SelectPhotosRequest(photoIds = photoIds.take(2)),
+            )
+            val afterFirst = selectionRevision(personal.galleryId)
+            val next = photoSelectionService.selectTracked(
+                personal.galleryId, personal.partnerId, SelectPhotosRequest(photoIds = listOf(photoIds[2])),
+            )
+            val afterNext = selectionRevision(personal.galleryId)
+            val removed = photoSelectionService.deselectTracked(
+                personal.galleryId, personal.ownerId, DeselectPhotosRequest(photoIds = photoIds.take(2)),
+            )
+
+            // then
+            assertSoftly { softly ->
+                softly.assertThat(afterFirst).isEqualTo(start + 3)
+                softly.assertThat(first.revision).isEqualTo(SyncRevisionChangeDto(before = start, after = afterFirst))
+                softly.assertThat(first.selection.photos).hasSize(2)
+                softly.assertThat(afterNext).isEqualTo(afterFirst + 1)
+                softly.assertThat(next.revision).isEqualTo(SyncRevisionChangeDto(before = afterFirst, after = afterNext))
+                softly.assertThat(removed.revision)
+                    .isEqualTo(SyncRevisionChangeDto(before = afterNext, after = selectionRevision(personal.galleryId)))
+                softly.assertThat(removed.selection.photos).hasSize(1)
+            }
+        }
+
+        @Test
+        fun `담기지 않은 사진만 빼거나 앨범이 없으면 전후를 주지 않는다`() {
+            // given
+            val personal = personalGalleryFixture.파트너와_개인_갤러리(target = 5)
+            val photoIds = photoFixture.업로드된_사진(personal.galleryId, count = 2)
+            val noAlbum = photoSelectionService.deselectTracked(
+                personal.galleryId, personal.ownerId, DeselectPhotosRequest(photoIds = listOf(photoIds[0])),
+            )
+            photoSelectionService.select(personal.galleryId, personal.ownerId, SelectPhotosRequest(photoIds = listOf(photoIds[0])))
+            val before = selectionRevision(personal.galleryId)
+
+            // when
+            val removed = photoSelectionService.deselectTracked(
+                personal.galleryId, personal.partnerId, DeselectPhotosRequest(photoIds = listOf(photoIds[1])),
+            )
+
+            // then
+            assertSoftly { softly ->
+                softly.assertThat(noAlbum.revision).isNull()
+                softly.assertThat(removed.revision).isNull()
+                softly.assertThat(selectionRevision(personal.galleryId)).isEqualTo(before)
+            }
+        }
     }
 }

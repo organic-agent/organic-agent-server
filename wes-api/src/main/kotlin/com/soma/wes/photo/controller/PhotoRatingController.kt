@@ -6,6 +6,7 @@ import com.soma.wes.photo.dto.request.RatePhotoRequest
 import com.soma.wes.photo.dto.response.PhotoRatingHistoryResponse
 import com.soma.wes.photo.dto.response.PhotoRatingResponse
 import com.soma.wes.photo.service.PhotoRatingService
+import com.soma.wes.selection.support.SyncRevisionHeaders
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -40,14 +41,14 @@ class PhotoRatingController(
         @PathVariable photoId: Long,
         @Valid @RequestBody request: RatePhotoRequest,
     ): ResponseEntity<PhotoRatingResponse> {
-        val result = photoRatingService.rate(
+        val result = photoRatingService.rateTracked(
             galleryId = galleryId,
             photoId = photoId,
             userId = loginUser.id,
             request = request,
         )
 
-        return ResponseEntity.ok(result)
+        return ResponseEntity.ok().headers(SyncRevisionHeaders.of(result.revision)).body(result.rating)
     }
 
     @DeleteMapping("/photos/{photoId}/rating")
@@ -56,10 +57,10 @@ class PhotoRatingController(
         @PathVariable galleryId: Long,
         @PathVariable photoId: Long,
     ): ResponseEntity<Unit> {
-        photoRatingService.clear(galleryId = galleryId, photoId = photoId, userId = loginUser.id)
+        val revision = photoRatingService.clearTracked(galleryId = galleryId, photoId = photoId, userId = loginUser.id)
         val status = HttpStatus.NO_CONTENT
 
-        return ResponseEntity.status(status).build()
+        return ResponseEntity.status(status).headers(SyncRevisionHeaders.of(revision)).build()
     }
 
     @GetMapping("/photos/{photoId}/rating-history")

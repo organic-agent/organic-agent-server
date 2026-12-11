@@ -54,6 +54,9 @@ interface PhotoSelectionControllerDocs {
             보정본은 retouchPhotos로 담는다. 항목은 어느 쪽으로 담아도 원본을 가리키므로
             같은 컷을 원본과 보정본으로 두 번 담을 수 없고, 보정본의 원본이 photoId와 다르거나
             아직 결과가 없으면 400으로 통째로 거절된다.
+
+            응답 헤더 Sync-Revision-Before · Sync-Revision-After에 이 쓰기 직전 · 직후의 선택 변경 번호(selectionRevision)를
+            싣는다. 화면이 아는 번호가 Before와 같으면 After로 옮겨, 자기 변경 때문에 앨범을 다시 받지 않아도 된다.
         """,
     )
     @ApiResponses(
@@ -81,7 +84,8 @@ interface PhotoSelectionControllerDocs {
     @Operation(
         summary = "선택 앨범에서 여러 장 빼기",
         description = "앨범에 없는 id가 섞여 있어도 나머지는 빠진다. 여러 장을 골라 빼는 화면에서 "
-            + "그중 하나가 이미 빠져 있는 것은 화면이 조금 낡은 것뿐이라 통째로 거절하지 않는다.",
+            + "그중 하나가 이미 빠져 있는 것은 화면이 조금 낡은 것뿐이라 통째로 거절하지 않는다. "
+            + "실제로 뺀 사진이 있으면 담기처럼 Sync-Revision-Before · Sync-Revision-After 헤더를 싣는다.",
     )
     @ApiResponses(
         ApiResponse(responseCode = "200", description = "빼기 성공"),

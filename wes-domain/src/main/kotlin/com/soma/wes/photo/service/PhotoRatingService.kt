@@ -4,6 +4,7 @@ import com.soma.wes.activity.support.ActivityRecorder
 import com.soma.wes.gallery.support.GalleryAccessPolicy
 import com.soma.wes.photo.domain.PhotoRating
 import com.soma.wes.photo.domain.PhotoRatingHistory
+import com.soma.wes.photo.dto.RatedPhotoDto
 import com.soma.wes.photo.dto.request.RatePhotoRequest
 import com.soma.wes.photo.dto.response.PhotoRatingHistoryResponse
 import com.soma.wes.photo.dto.response.PhotoRatingResponse
@@ -12,6 +13,8 @@ import com.soma.wes.photo.exception.PhotoException
 import com.soma.wes.photo.repository.PhotoRatingHistoryRepository
 import com.soma.wes.photo.repository.PhotoRatingRepository
 import com.soma.wes.photo.repository.PhotoRepository
+import com.soma.wes.selection.dto.SyncRevisionChangeDto
+import com.soma.wes.selection.support.OwnChangeRevision
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -27,6 +30,7 @@ class PhotoRatingService(
     private val photoRatingRepository: PhotoRatingRepository,
     private val photoRatingHistoryRepository: PhotoRatingHistoryRepository,
     private val activityRecorder: ActivityRecorder,
+    private val ownChangeRevision: OwnChangeRevision,
     private val clock: Clock,
 ) {
 
@@ -50,7 +54,23 @@ class PhotoRatingService(
         photoId: Long,
         userId: Long,
         request: RatePhotoRequest,
-    ): PhotoRatingResponse {
+    ): PhotoRatingResponse = applyRating(galleryId, photoId, userId, request).rating
+
+    /** [rate]와 같고, 이 쓰기가 올린 별점 변경 번호의 전후를 함께 돌려준다 — 웹이 자기 변경 때문에 전체 목록을 다시 읽지 않게. */
+    @Transactional
+    fun rateTracked(
+        galleryId: Long,
+        photoId: Long,
+        userId: Long,
+        request: RatePhotoRequest,
+    ): RatedPhotoDto = applyRating(galleryId, photoId, userId, request)
+
+    private fun applyRating(
+        galleryId: Long,
+        photoId: Long,
+        userId: Long,
+        request: RatePhotoRequest,
+    ): RatedPhotoDto {
         galleryAccessPolicy.requireSelectionEditor(galleryId, userId)
 
         val photo = photoRepository.findWithLockByIdAndGalleryId(photoId, galleryId)
@@ -67,7 +87,10 @@ class PhotoRatingService(
         }
         photoRatingRepository.flush()
         activityRecorder.recordGallery(galleryId)
-        return PhotoRatingResponse.from(rating)
+        return RatedPhotoDto(
+            rating = PhotoRatingResponse.from(rating),
+            revision = ownChangeRevision.rating(galleryId, bumps = if (changed) 1 else 0),
+        )
     }
 
     /**
@@ -75,6 +98,15 @@ class PhotoRatingService(
      */
     @Transactional
     fun clear(galleryId: Long, photoId: Long, userId: Long) {
+        applyClear(galleryId, photoId, userId)
+    }
+
+    /** [clear]와 같고, 지운 행이 있으면 그 쓰기가 올린 별점 변경 번호의 전후를 돌려준다. */
+    @Transactional
+    fun clearTracked(galleryId: Long, photoId: Long, userId: Long): SyncRevisionChangeDto? =
+        applyClear(galleryId, photoId, userId)
+
+    private fun applyClear(galleryId: Long, photoId: Long, userId: Long): SyncRevisionChangeDto? {
         galleryAccessPolicy.requireSelectionEditor(galleryId, userId)
 
         val photo = photoRepository.findWithLockByIdAndGalleryId(photoId, galleryId)
@@ -84,7 +116,9 @@ class PhotoRatingService(
         if (deleted > 0) {
             recordHistory(photoId = photo.requiredId, score = null, ratedBy = userId)
         }
+        photoRatingRepository.flush()
         activityRecorder.recordGallery(galleryId)
+        return ownChangeRevision.rating(galleryId, bumps = deleted)
     }
 
     private fun recordHistory(photoId: Long, score: Int?, ratedBy: Long) {

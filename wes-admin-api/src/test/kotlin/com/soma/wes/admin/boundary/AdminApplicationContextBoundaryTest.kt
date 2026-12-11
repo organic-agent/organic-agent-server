@@ -58,7 +58,9 @@ import com.soma.wes.retouch.support.RetouchViewAssembler
 import com.soma.wes.security.exception.CustomAccessDeniedHandler
 import com.soma.wes.security.exception.CustomAuthenticationEntryPoint
 import com.soma.wes.selection.repository.PhotoSelectionRepository
+import com.soma.wes.selection.repository.SelectionSyncRepository
 import com.soma.wes.selection.service.PhotoSelectionService
+import com.soma.wes.selection.support.OwnChangeRevision
 import com.soma.wes.studio.repository.StudioRepository
 import com.soma.wes.support.TestcontainersConfiguration
 import com.soma.wes.trash.config.TrashProperties
@@ -133,6 +135,8 @@ class AdminApplicationContextBoundaryTest @Autowired constructor(
             PhotoService::class.java,
             PhotoPipelineRepository::class.java,
             PhotoSelectionService::class.java,
+            OwnChangeRevision::class.java,
+            SelectionSyncRepository::class.java,
             CollabSessionQueryService::class.java,
             FolderService::class.java,
             RetouchService::class.java,
