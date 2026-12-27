@@ -75,3 +75,9 @@ tasks.withType<Test> {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
+
+// 로컬 AI 대역의 경로(app.analysis.local-script-dir = scripts/local/lambda)는 저장소 루트 기준이다. 기본값(모듈 폴더)이면
+// 스크립트를 찾지 못해 "AI 분석"이 오류 없이 시작되지 않는다.
+tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
+    workingDir = rootDir
+}

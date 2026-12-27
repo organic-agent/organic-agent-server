@@ -3,9 +3,10 @@ services:
     # 순정 postgres가 아니라 pgvector 확장이 들어 있는 이미지여야 한다.
     # V2 마이그레이션의 CREATE EXTENSION vector가 통과하지 못하면 앱이 기동하지 못한다.
     image: pgvector/pgvector:pg16
-    container_name: wes-postgres-local
+    # 이름·포트는 작업 폴더를 여럿 나란히 띄울 때 scripts/local/local.env 가 바꾼다.
+    container_name: ${WES_PG_CONTAINER:-wes-postgres-local}
     ports:
-      - "5432:5432"
+      - "${WES_PG_PORT:-5432}:5432"
     environment:
       POSTGRES_DB: wes
       POSTGRES_USER: wes

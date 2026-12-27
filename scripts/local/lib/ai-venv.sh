@@ -40,8 +40,22 @@ ai_python() {
       _ai_pip "$py" install torch torchvision --index-url https://download.pytorch.org/whl/cpu >&2
     fi
     _ai_pip "$py" install -r "$dir/requirements.txt" >&2
+    # embedder 의 requirements 에는 torch 가 없다(이미지는 Dockerfile 이 CPU 인덱스로 깐다) — 로컬은 여기서 깐다.
+    if ! grep -q '^torch' "$dir/requirements.txt" && grep -q '^transformers' "$dir/requirements.txt"; then
+      if [ "$(uname -s)" = "Linux" ]; then
+        _ai_pip "$py" install torch torchvision --index-url https://download.pytorch.org/whl/cpu >&2
+      else
+        _ai_pip "$py" install torch torchvision >&2
+      fi
+    fi
   fi
-  if ! "$py" -c "import $mod.job" 2>/dev/null; then
+  # 옛 venv 에는 나중에 더해진 핀이 없을 수 있다. LoRA 측정기는 transformers 가 없으면 조용히 mediapipe 로 물러난다.
+  if [ "$mod" = "score" ] && ! "$py" -c "import transformers" 2>/dev/null; then
+    echo "[setup] score venv 에 빠진 패키지를 채운다(transformers)" >&2
+    _ai_pip "$py" install -r "$dir/requirements.txt" >&2
+  fi
+  # embedder 는 pyproject 가 없어 설치하지 않는다 — embedder.sh 가 모듈 폴더에서 실행한다.
+  if [ -f "$dir/pyproject.toml" ] && ! "$py" -c "import $mod.job" 2>/dev/null; then
     echo "[setup] pip install -e $dir (최초 1회)" >&2
     _ai_pip "$py" install -e "$dir" --no-deps >&2
   fi

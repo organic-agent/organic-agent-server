@@ -49,6 +49,7 @@ __pycache__/
 
 ### local ###
 postgres-data-local
+scripts/local/local.env
 
 # docs/ 는 개인 노트(계획·기록·실험)만 둔다. 팀에 공유하는 문서는 WES-DOCS 저장소(docs/server-architecture)에 있다.
 /docs/

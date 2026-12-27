@@ -16,7 +16,7 @@ ai_env() {
   bucket_param="$(source "$wes_root/scripts/lib/env.sh" && env_value_of local BUCKET_PARAM)"
 
   export DB_HOST="${DB_HOST:-localhost}"
-  export DB_PORT="${DB_PORT:-5432}"
+  export DB_PORT="${DB_PORT:-${WES_PG_PORT:-5432}}"
   export DB_NAME="${DB_NAME:-wes}"
   export DB_USER="${DB_USER:-wes}"
   export DB_PASSWORD="${DB_PASSWORD:-wes}"
@@ -33,7 +33,11 @@ ai_env() {
   export S3_BUCKET
   export AWS_REGION="$region"
 
-  if [ "$DB_HOST" = "localhost" ] && [ "$DB_PORT" = "5432" ]; then
+  # 얼굴 값(눈 감김·웃음)은 운영 GPU 이미지와 같은 LoRA 측정기로 잰다(AI repo score/Dockerfile.gpu). AI 코드의 기본값은 mediapipe 다.
+  # 측정기를 못 올리면 score 가 스스로 mediapipe 로 물러나며 ERROR 로그를 남긴다 — 확인은 sub_scores 의 face_src.
+  export SCORE_FACE_SOURCE="${SCORE_FACE_SOURCE:-lora}"
+
+  if [ "$DB_HOST" = "localhost" ] && [ "$DB_PORT" = "${WES_PG_PORT:-5432}" ]; then
     docker compose -f "$wes_root/docker-compose.local.yml" up -d postgres >/dev/null
   fi
 }

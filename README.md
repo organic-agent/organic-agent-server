@@ -83,6 +83,17 @@ docker compose -f docker-compose.local.yml up -d
 
 ### 3. 로컬 AI 분석 (선택)
 
+한 번에 띄우려면 아래 순서로 한다. GPU 워커 대역 · 화질 단계 · LoRA 얼굴 값이 켜진 채로 뜬다.
+
+```bash
+cp scripts/local/local.env.example scripts/local/local.env   # AWS_PROFILE · AI_ROOT · 포트
+scripts/local/aws-setup.sh                                   # 새 AWS 계정일 때만. 만들 것을 보고 --apply
+scripts/local/run-api.sh --check                             # 빠진 것 점검
+scripts/local/run-api.sh
+```
+
+로그는 `build/local-run/`에 쌓인다. LoRA 로 쟀는지는 `photo_analysis.sub_scores->>'face_src'` 가 `lora` 인지로 본다.
+
 로컬에는 Lambda가 없다. `local` 프로필의 "AI 분석"은 `scripts/local/lambda/{embedder,score,categorize}.sh`를 운영의 Lambda 자리에서 띄우고, GPU 워커 자리는 `scripts/local/gpu/score-worker.sh`가 맡는다. sibling 저장소 `../organic-agent-ai`와 그 venv가 필요하다(`scripts/local/lib/ai-venv.sh`가 만든다).
 
 ---
@@ -146,7 +157,7 @@ docker compose -f docker-compose.local.yml up -d
 |---|---|---|
 | `deploy/` | CD(서버·러너) | `rolling-deploy.sh`, `deploy-public-ssm.sh`, `deploy-admin-api-ssm.sh`, `configure-admin-alloy-egress.sh` |
 | `ci/` | CI 검사 | `check-admin-deployment-boundary.sh`, `check-workflow-run-size.rb` |
-| `local/` | 로컬 앱(local 프로필) | `lambda/{embedder,score,categorize}.sh`, `gpu/score-worker.sh`, `local-ai.sh` — 로컬 AI 실행기 대역 (Lambda · GPU 워커 한 대) |
+| `local/` | 로컬 앱(local 프로필) | `lambda/{embedder,score,categorize}.sh`, `gpu/score-worker.sh`, `local-ai.sh` — 로컬 AI 실행기 대역 (Lambda · GPU 워커 한 대) · `run-api.sh`, `aws-setup.sh` — 사람이 로컬 서버를 띄우고 새 AWS 계정을 채울 때 |
 | `dev-tools/` | 사람 | `db-tunnel.sh dev\|prod [port]` (private RDS SSM 포트포워딩) · `reset-test-data.sh`, `delete-accounts.sh` (테스트 데이터 초기화 · 특정 OAuth 계정과 딸린 데이터 삭제) |
 | `load/` | 사람(측정 회차) | 공통 도구(갤러리 복제 · 타임라인 · 비용 · 사전 점검) + `upload/` · `traffic/` · `availability/` 묶음 |
 | `lib/` | source 전용 | `env.sh` (환경 이름 → 값) |
