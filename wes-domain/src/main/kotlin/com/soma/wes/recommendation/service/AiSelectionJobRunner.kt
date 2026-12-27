@@ -7,6 +7,7 @@ import com.soma.wes.photo.domain.Photo
 import com.soma.wes.photo.domain.SubScoreKey
 import com.soma.wes.photo.repository.PhotoAnalysisRepository
 import com.soma.wes.photo.repository.PhotoRepository
+import com.soma.wes.photo.support.PgVectorBinary
 import com.soma.wes.recommendation.domain.AiRecommendation
 import com.soma.wes.recommendation.domain.AiSelectionJob
 import com.soma.wes.recommendation.domain.AiSelectionMode
@@ -243,7 +244,7 @@ class AiSelectionJobRunner(
             (folders.flatMap { it.photoIds } + anchorPhotoIds).filter { it in analyzed }.distinct()
         }
         val vectorById = photoAnalysisRepository.findAllEmbeddingByPhotoIdIn(wanted)
-            .associate { it.photoId to normalized(it.embedding) }
+            .associate { it.photoId to normalized(PgVectorBinary.decode(it.vectorBytes)) }
         return Array(rows.size) { vectorById[rowIds[it]] ?: NO_EMBEDDING }
     }
 

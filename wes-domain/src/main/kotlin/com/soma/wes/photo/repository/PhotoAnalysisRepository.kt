@@ -77,13 +77,19 @@ interface PhotoAnalysisRepository : JpaRepository<PhotoAnalysis, Long> {
     )
     fun existsUnrankedByGalleryId(@Param("galleryId") galleryId: Long): Boolean
 
-    /** 주어진 사진의 DINOv3 벡터. 벡터가 없는 행은 빠진다. */
+    /**
+     * pgvector 함수(`vector_send`)로 벡터를 이진 표현째 읽으므로 native다. 벡터가 없는 행은 빠진다.
+     * 엔티티 매핑(`@JdbcTypeCode(VECTOR)`)은 벡터를 글자로 받아 768개 숫자를 다시 파싱한다 — 한 장에 약 9.5KB.
+     * 이진 표현은 3KB이고 파싱이 없다. 추천 전체 라운드가 갤러리 사진 전부의 벡터를 읽는 자리라 그 차이가 사진 수만큼 커진다.
+     * 푸는 것은 [com.soma.wes.photo.support.PgVectorBinary].
+     */
     @Query(
-        """
-        SELECT a.photoId AS photoId, a.embedding AS embedding
-        FROM PhotoAnalysis a
-        WHERE a.photoId IN :photoIds AND a.embedding IS NOT NULL
+        value = """
+            SELECT a.photo_id AS "photoId", vector_send(a.embedding) AS "vectorBytes"
+            FROM photo_analysis a
+            WHERE a.photo_id IN (:photoIds) AND a.embedding IS NOT NULL
         """,
+        nativeQuery = true,
     )
     fun findAllEmbeddingByPhotoIdIn(@Param("photoIds") photoIds: Collection<Long>): List<PhotoEmbedding>
 }
