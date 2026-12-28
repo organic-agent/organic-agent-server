@@ -25,7 +25,7 @@ esac
 ACCOUNT="$(aws sts get-caller-identity --query Account --output text)" || { echo "AWS 자격증명을 먼저 정할 것(local.env 의 AWS_PROFILE)." >&2; exit 1; }
 echo "계정 $ACCOUNT · 리전 $AWS_REGION · $([ "$APPLY" = true ] && echo '만든다' || echo '보기만 한다(--apply 로 만든다)')"
 
-param_exists() { aws ssm get-parameter --region "$AWS_REGION" --name "/wes/local/$1" >/dev/null 2>&1; }
+param_exists() { aws ssm get-parameter --region "$AWS_REGION" --name "$LOCAL_SSM_PREFIX/$1" >/dev/null 2>&1; }
 # 값은 임시 파일로 넘긴다 — 명령 줄(ps)과 화면에 비밀이 남지 않게.
 put_param() {
   local key="$1" type="$2" value="$3" tmp
@@ -33,13 +33,13 @@ put_param() {
   echo "  만듦  $key ($type)"
   [ "$APPLY" = true ] || return 0
   tmp="$(mktemp)"; chmod 600 "$tmp"; printf '%s' "$value" > "$tmp"
-  aws ssm put-parameter --region "$AWS_REGION" --name "/wes/local/$key" --type "$type" --value "file://$tmp" >/dev/null
+  aws ssm put-parameter --region "$AWS_REGION" --name "$LOCAL_SSM_PREFIX/$key" --type "$type" --value "file://$tmp" >/dev/null
   rm -f "$tmp"
 }
 
 BUCKET="wes-local-photos-$ACCOUNT"
 if param_exists app.storage.bucket; then
-  BUCKET="$(aws ssm get-parameter --region "$AWS_REGION" --name /wes/local/app.storage.bucket --query Parameter.Value --output text)"
+  BUCKET="$(aws ssm get-parameter --region "$AWS_REGION" --name "$LOCAL_BUCKET_PARAM" --query Parameter.Value --output text)"
 fi
 if aws s3api head-bucket --bucket "$BUCKET" >/dev/null 2>&1; then echo "  있음  버킷 $BUCKET"
 else

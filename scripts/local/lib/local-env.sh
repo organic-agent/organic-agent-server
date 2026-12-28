@@ -14,6 +14,9 @@ spring.security.oauth2.client.registration.naver.client-id"
 
 local_env() {
   local wes_root="$1" line key
+  # 환경별 이름은 scripts/lib/env.sh 에만 적는다.
+  LOCAL_SSM_PREFIX="$(source "$1/scripts/lib/env.sh" && env_value_of local SSM_PREFIX)"
+  LOCAL_BUCKET_PARAM="$(source "$1/scripts/lib/env.sh" && env_value_of local BUCKET_PARAM)"
   local file="$wes_root/scripts/local/local.env"
   if [ -f "$file" ]; then
     while IFS= read -r line || [ -n "$line" ]; do

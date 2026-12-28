@@ -46,11 +46,11 @@ if ! aws sts get-caller-identity >/dev/null 2>&1; then
   bad "AWS 자격증명이 없거나 만료됐다 — aws configure --profile <이름> 뒤 local.env 의 AWS_PROFILE"
 else
   ok "AWS 자격증명"
-  NAMES="$(aws ssm get-parameters-by-path --region "$AWS_REGION" --path /wes/local/ --recursive --query 'Parameters[].Name' --output text 2>/dev/null | tr '\t' '\n' || true)"
+  NAMES="$(aws ssm get-parameters-by-path --region "$AWS_REGION" --path "$LOCAL_SSM_PREFIX/" --recursive --query 'Parameters[].Name' --output text 2>/dev/null | tr '\t' '\n' || true)"
   for key in $LOCAL_REQUIRED_PARAMS; do
-    if printf '%s\n' "$NAMES" | grep -qx "/wes/local/$key"; then ok "SSM $key"; else bad "SSM /wes/local/$key 가 없다 — scripts/local/aws-setup.sh"; fi
+    if printf '%s\n' "$NAMES" | grep -qx "$LOCAL_SSM_PREFIX/$key"; then ok "SSM $key"; else bad "SSM $LOCAL_SSM_PREFIX/$key 가 없다 — scripts/local/aws-setup.sh"; fi
   done
-  BUCKET="$(aws ssm get-parameter --region "$AWS_REGION" --name /wes/local/app.storage.bucket --query Parameter.Value --output text 2>/dev/null || true)"
+  BUCKET="$(aws ssm get-parameter --region "$AWS_REGION" --name "$LOCAL_BUCKET_PARAM" --query Parameter.Value --output text 2>/dev/null || true)"
   if [ -n "$BUCKET" ] && aws s3api head-bucket --bucket "$BUCKET" >/dev/null 2>&1; then ok "S3 버킷 $BUCKET"; else bad "S3 버킷에 닿지 못한다"; fi
 fi
 
