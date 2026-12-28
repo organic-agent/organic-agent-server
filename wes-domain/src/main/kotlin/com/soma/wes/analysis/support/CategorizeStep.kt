@@ -111,7 +111,7 @@ class CategorizeStep(
             return
         }
 
-        val stalledPhotoIds = photoPipelineRepository.markAnalysisStalled(job.galleryId, now)
+        val stalledPhotoIds = photoPipelineRepository.markAnalysisStalled(job.galleryId, properties.categorizeWaitsForScore, now)
         log.warn(
             "event=job.stalled job={} gallery={} stalledPhotos={} expected={} action=detach photoIds={}",
             job.requiredId, job.galleryId, stalledPhotoIds.size, progress.expected,

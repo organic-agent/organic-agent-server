@@ -348,11 +348,12 @@ class PhotoPipelineRepository(
         .groupBy({ (galleryId, _) -> galleryId }, { (_, photoId) -> photoId })
 
     /**
-     * 진행이 멈춘 갤러리에서 뒤처진 사진(점수가 없는 대상 — 분석 행이 없거나 1단계 끝 표시 `pipeline_version`이 없다)을 결정적 실패로 표시한다.
+     * 진행이 멈춘 갤러리에서 뒤처진 사진을 결정적 실패로 표시한다. 뒤처진 사진은 [GalleryAnalysisProgress.lagging]과 같은 기준이다 —
+     * [waitForScore]면 점수가 없는 대상(분석 행이 없거나 1단계 끝 표시 `pipeline_version`이 없다), 아니면 벡터가 없는 대상.
      * 이후 기대 장수에서 빠져 잡이 나머지로 계속 간다. 표시한 사진 id를 돌려준다. 되돌리는 길은 재분석 리셋([resetAnalysis])뿐이다.
      * 배정 시각이 비어 있던 사진(임베더에 가지도 못한 사진)에는 배정 시각을 찍는다 — [markEmbedAttemptsExceeded]와 같은 규칙(V43).
      */
-    fun markAnalysisStalled(galleryId: Long, now: ZonedDateTime): List<Long> = jdbcClient.sql(
+    fun markAnalysisStalled(galleryId: Long, waitForScore: Boolean, now: ZonedDateTime): List<Long> = jdbcClient.sql(
         """
         WITH marked AS (
             INSERT INTO photo_analysis (photo_id, error, created_at, updated_at)
@@ -360,7 +361,8 @@ class PhotoPipelineRepository(
             FROM photos p
             LEFT JOIN photo_analysis a ON a.photo_id = p.id
             WHERE p.gallery_id = :galleryId AND p.status = 'UPLOADED' AND p.deleted_at IS NULL
-              AND a.pipeline_version IS NULL AND a.error IS NULL
+              AND a.error IS NULL
+              AND (a.embedding IS NULL OR (:waitForScore AND a.pipeline_version IS NULL))
             ON CONFLICT (photo_id) DO UPDATE
             SET error = EXCLUDED.error, version = photo_analysis.version + 1, updated_at = EXCLUDED.updated_at
             RETURNING photo_id
@@ -376,6 +378,7 @@ class PhotoPipelineRepository(
         """.trimIndent(),
     )
         .param("galleryId", galleryId)
+        .param("waitForScore", waitForScore)
         .param("error", ANALYSIS_STALLED)
         .param("now", Timestamp.from(now.toInstant()))
         .query { rs, _ -> rs.getLong(1) }
